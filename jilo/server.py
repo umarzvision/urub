@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Jilo — локальный сервер интерфейса (127.0.0.1)."""
+"""uRub — локальный сервер интерфейса (127.0.0.1)."""
 import base64
 import json
 import os
@@ -17,7 +17,7 @@ import numpy as np
 
 from . import core
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 
 def resource_dir():
@@ -220,7 +220,7 @@ STATE = State()
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Jilo/" + VERSION
+    server_version = "uRub/" + VERSION
 
     def log_message(self, fmt, *args):
         pass

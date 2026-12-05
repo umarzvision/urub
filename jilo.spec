@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-# Сборка Jilo:  pyinstaller jilo.spec
+# Сборка uRub (бывший Jilo):  pyinstaller jilo.spec
 import sys
 from PyInstaller.utils.hooks import collect_data_files
 
@@ -18,12 +18,13 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-icon = "assets/jilo.icns" if IS_MAC else "assets/jilo.ico"
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Jilo", console=False, icon=icon,
+icon = "assets/urub.icns" if IS_MAC else "assets/urub.ico"
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="uRub", console=False, icon=icon,
           upx=False, target_arch=None)
-coll = COLLECT(exe, a.binaries, a.datas, name="Jilo", upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="uRub", upx=False)
 if IS_MAC:
-    app = BUNDLE(coll, name="Jilo.app", icon=icon, bundle_identifier="tj.asiaplus.jilo",
-                 info_plist={"CFBundleName": "Jilo", "CFBundleDisplayName": "Jilo",
-                             "CFBundleShortVersionString": "1.0.1", "CFBundleVersion": "1.0.1",
+    # bundle_identifier прежний: для macOS это та же программа, просто с новым именем
+    app = BUNDLE(coll, name="uRub.app", icon=icon, bundle_identifier="tj.asiaplus.jilo",
+                 info_plist={"CFBundleName": "uRub", "CFBundleDisplayName": "uRub",
+                             "CFBundleShortVersionString": "1.1.0", "CFBundleVersion": "1.1.0",
                              "NSHighResolutionCapable": True, "LSMinimumSystemVersion": "11.0"})

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Jilo — окно программы (pywebview). Если окно не открывается — интерфейс в браузере."""
+"""uRub (бывший Jilo) — окно программы (pywebview). Если окно не открывается — интерфейс в браузере."""
 import json
 import os
 import sys
@@ -34,7 +34,7 @@ class Api:
 
 
 def _browser_mode(url):
-    print("Jilo работает в браузере: " + url, flush=True)
+    print("uRub работает в браузере: " + url, flush=True)
     webbrowser.open(url)
     try:
         while True:
@@ -91,7 +91,7 @@ def main():
             w, h = min(w, int(sc.width) - 40), min(h, int(sc.height) - 80)
         except Exception:
             pass
-        window = webview.create_window("Jilo", url, js_api=api, width=max(w, 960), height=max(h, 620),
+        window = webview.create_window("uRub", url, js_api=api, width=max(w, 960), height=max(h, 620),
                                        min_size=(960, 620), background_color="#0d0d10")
         api._window = window
         webview.start(_bind_drop, window)

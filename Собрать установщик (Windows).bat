@@ -27,13 +27,13 @@ if not exist ".venv\Scripts\python.exe" (
 set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
 if not exist "%ISCC%" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
 if exist "%ISCC%" (
-  "%ISCC%" installer\jilo.iss || goto :fail
+  "%ISCC%" installer\urub.iss || goto :fail
   echo.
-  echo DONE: installer is in the "dist" folder: Jilo-Setup-1.0.exe
+  echo DONE: installer is in the "dist" folder: uRub-Setup-1.1.0.exe
 ) else (
-  powershell -NoProfile -Command "Compress-Archive -Force -Path dist\Jilo -DestinationPath dist\Jilo-Windows-portable.zip"
+  powershell -NoProfile -Command "Compress-Archive -Force -Path dist\uRub -DestinationPath dist\uRub-Windows-portable.zip"
   echo.
-  echo DONE: portable program is in "dist\Jilo" ^(Jilo.exe^) and dist\Jilo-Windows-portable.zip
+  echo DONE: portable program is in "dist\uRub" ^(uRub.exe^) and dist\uRub-Windows-portable.zip
   echo For a real installer, install Inno Setup 6 ^(jrsoftware.org^) and run this file again.
 )
 pause

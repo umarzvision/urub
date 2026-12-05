@@ -1,4 +1,4 @@
-name: Build Jilo
+name: Build uRub
 
 on:
   push:
@@ -24,15 +24,15 @@ jobs:
         run: python -c "import jilo.core, jilo.server; print('ok')"
       - name: Installer
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\jilo.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\urub.iss
       - name: Portable zip
-        run: Compress-Archive -Path dist\Jilo -DestinationPath dist\Jilo-Windows-portable.zip
+        run: Compress-Archive -Path dist\uRub -DestinationPath dist\uRub-Windows-portable.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: Jilo-Windows
+          name: uRub-Windows
           path: |
-            dist/Jilo-Setup-*.exe
-            dist/Jilo-Windows-portable.zip
+            dist/uRub-Setup-*.exe
+            dist/uRub-Windows-portable.zip
 
   macos:
     strategy:
@@ -57,12 +57,12 @@ jobs:
         run: pyinstaller --noconfirm jilo.spec
       - name: DMG
         run: |
-          mkdir -p dmg && cp -R dist/Jilo.app dmg/ && ln -s /Applications dmg/Applications
-          hdiutil create -volname "Jilo" -srcfolder dmg -ov -format UDZO "dist/Jilo-macOS-${{ matrix.arch }}.dmg"
+          mkdir -p dmg && cp -R dist/uRub.app dmg/ && ln -s /Applications dmg/Applications
+          hdiutil create -volname "uRub" -srcfolder dmg -ov -format UDZO "dist/uRub-macOS-${{ matrix.arch }}.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: Jilo-macOS-${{ matrix.arch }}
-          path: dist/Jilo-macOS-*.dmg
+          name: uRub-macOS-${{ matrix.arch }}
+          path: dist/uRub-macOS-*.dmg
 
   release:
     needs: [windows, macos]
@@ -81,16 +81,16 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.v }}
-          name: Jilo ${{ steps.ver.outputs.v }}
+          name: uRub ${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}
           make_latest: true
           body: |
-            **Jilo** — убирает полосы и мерцание LED-экранов за спикером.
+            **uRub** (бывший Jilo) — убирает полосы и мерцание LED-экранов за спикером. Часть платформы uMarz.
 
             **Скачать:**
-            - Windows — `Jilo-Setup-${{ steps.ver.outputs.v }}.exe` (установщик) или `Jilo-Windows-portable.zip` (без установки)
-            - Mac с процессором Apple (M1/M2/M3/M4) — `Jilo-macOS-AppleSilicon.dmg`
-            - Mac с процессором Intel — `Jilo-macOS-Intel.dmg`
+            - Windows — `uRub-Setup-${{ steps.ver.outputs.v }}.exe` (установщик; обновит стоящий Jilo) или `uRub-Windows-portable.zip` (без установки)
+            - Mac с процессором Apple (M1/M2/M3/M4) — `uRub-macOS-AppleSilicon.dmg`
+            - Mac с процессором Intel — `uRub-macOS-Intel.dmg`
 
-            На Mac при первом запуске: правый клик по Jilo → «Открыть» → «Открыть».
+            На Mac при первом запуске: правый клик по uRub → «Открыть» → «Открыть». Старую программу Jilo из «Программ» можно удалить.
           files: out/*

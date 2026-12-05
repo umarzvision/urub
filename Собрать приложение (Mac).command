@@ -14,8 +14,8 @@ fi
 
 .venv/bin/python -m pip install --disable-pip-version-check -q pyinstaller || { read -r; exit 1; }
 .venv/bin/python -m PyInstaller --noconfirm jilo.spec || { echo "Сборка не удалась — пришлите скриншот"; read -r; exit 1; }
-rm -rf dmg && mkdir dmg && cp -R dist/Jilo.app dmg/ && ln -s /Applications dmg/Applications
-hdiutil create -volname "Jilo" -srcfolder dmg -ov -format UDZO dist/Jilo-macOS.dmg && rm -rf dmg
+rm -rf dmg && mkdir dmg && cp -R dist/uRub.app dmg/ && ln -s /Applications dmg/Applications
+hdiutil create -volname "uRub" -srcfolder dmg -ov -format UDZO dist/uRub-macOS.dmg && rm -rf dmg
 echo
-echo "Готово: dist/Jilo.app и установочный образ dist/Jilo-macOS.dmg"
+echo "Готово: dist/uRub.app и установочный образ dist/uRub-macOS.dmg"
 read -r -p "Нажмите Enter, чтобы закрыть"

@@ -5,11 +5,11 @@ import traceback
 
 
 def _log_path():
-    return os.path.join(os.path.expanduser("~"), "Jilo.log")
+    return os.path.join(os.path.expanduser("~"), "uRub.log")
 
 
 if __name__ == "__main__":
-    # без консоли (pythonw / собранная программа) ошибки пишем в ~/Jilo.log
+    # без консоли (pythonw / собранная программа) ошибки пишем в ~/uRub.log
     if sys.stderr is None or sys.stdout is None:
         try:
             f = open(_log_path(), "a", encoding="utf-8", buffering=1)
