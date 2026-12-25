@@ -35,7 +35,7 @@ const root = path.dirname(__dirname), video = path.resolve(process.argv[2]), out
   await p.exposeFunction("tren", async a => { try { return { v: await core.render(...a, null) }; } catch (e) { return { e: e.message }; } });
   await p.addInitScript(() => {
     const w = f => async (...a) => { const r = await f(a); if (r.e) throw new Error(r.e); return r.v; };
-    window.uRubTestCore = { cfg: {}, installed: () => true, version: () => "2.0.0", exists: () => true, stop() {}, render: (c, s, pr, st, o) => w(x => tren(x))(c, s, pr, st, o) };
+    window.uRubTestCore = { cfg: {}, installed: () => true, version: () => "2.0.1", exists: () => true, stop() {}, render: (c, s, pr, st, o) => w(x => tren(x))(c, s, pr, st, o) };
     ["start", "post", "get", "place", "selection", "relink"].forEach(m => window.uRubTestCore[m] = (...a) => w(x => tc(m, x))(...a));
   });
   await p.goto("file://" + ext + "/index.html");

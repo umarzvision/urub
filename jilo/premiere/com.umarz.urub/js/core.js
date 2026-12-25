@@ -19,6 +19,12 @@
     return clip.interpFps > 0 && fps > 0 ? t * clip.interpFps / fps : t;
   }
 
+  // Примерный размер результата, байт
+  function sizeOf(fmt, w, h, fps, sec) {
+    var k = w * h / 2073600, mbit = fmt === "mp4" ? Math.max(20, 60 * k) : { prores: 220, prores_lt: 102 }[fmt] * k * fps / 29.97;
+    return mbit * 125000 * sec;
+  }
+
   function makeCore(d) {
     // d: { evalES(code) -> Promise<string>, req, extDir, log, onExit? }
     var cp = d.req("child_process"), fs = d.req("fs"), path = d.req("path"), os = d.req("os"), http = d.req("http");
@@ -68,7 +74,7 @@
       return start().then(function (url) {
         return new Promise(function (ok, bad) {
           var body = data === undefined ? null : Buffer.from(JSON.stringify(data), "utf8");
-          var rq = http.request(new URL(p, url), { method: method, agent: false,
+          var rq = http.request({ hostname: "127.0.0.1", port: Number(/:(\d+)/.exec(url.slice(6))[1]), path: p, method: method, agent: false,
             headers: body ? { "Content-Type": "application/json", "Content-Length": body.length } : {} }, function (res) {
             var ch = [];
             res.on("data", function (c) { ch.push(c); });
@@ -100,9 +106,9 @@
     function safe(s) {
       return String(s).replace(/\.[a-z0-9]{2,4}$/i, "").replace(/[\\\/:*?"<>|#%&{}$!'@+`=]+/g, "_").replace(/\s+/g, " ").trim().slice(0, 60) || "clip";
     }
-    function outName(dir, name) {
-      var p = path.join(dir, safe(name) + " - uRub.mov"), n = 2;
-      while (fs.existsSync(p) || fs.existsSync(p + ".part.mov")) p = path.join(dir, safe(name) + " - uRub " + (n++) + ".mov");
+    function outName(dir, name, ext) {
+      var p = path.join(dir, safe(name) + " - uRub" + ext), n = 2;
+      while (fs.existsSync(p) || fs.existsSync(p + ".part" + ext)) p = path.join(dir, safe(name) + " - uRub " + (n++) + ext);
       return p;
     }
 
@@ -119,7 +125,7 @@
       });
     }
     function render(clip, seq, project, settings, o, onProgress) {
-      var dir = outDir(project, clip.media), out = outName(dir, o.whole ? path.basename(clip.media) : clip.name);
+      var dir = outDir(project, clip.media), out = outName(dir, o.whole ? path.basename(clip.media) : clip.name, o.fmt === "mp4" ? ".mp4" : ".mov");
       var job = { path: clip.media, settings: settings, fmt: o.fmt || "prores", out: out };
       if (!o.whole) job.clip = {
         in_ticks: clip.inT, out_ticks: clip.outT, seq_frame_ticks: seq.frameTicks,
@@ -143,7 +149,7 @@
     };
   }
 
-  var api = { makeCore: makeCore, fmtTime: fmtTime, mediaTime: mediaTime, TICKS: TICKS };
+  var api = { makeCore: makeCore, fmtTime: fmtTime, mediaTime: mediaTime, sizeOf: sizeOf, TICKS: TICKS };
   if (typeof window !== "undefined") window.uRubCore = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })();

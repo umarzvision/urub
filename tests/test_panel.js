@@ -32,7 +32,11 @@ const ctx = vm.createContext({ ProjectItemType: { CLIP: 1, BIN: 2 }, Time: funct
 vm.runInContext(fs.readFileSync(path.join(src, "jsx/host.jsx"), "utf8"), ctx);
 
 (async () => {
-  const core = require(path.join(ext, "js/core.js")).makeCore({ req: require, extDir: ext, log: console.log, evalES: async c => vm.runInContext(c, ctx) });
+  // как в Premiere: код панели живёт в окне браузера, где URL и прочее не из Node
+  class BrowserURL { constructor(p, b) { this.href = b.replace(/\/$/, "") + p; } }
+  const win = vm.createContext({ window: {}, URL: BrowserURL, Buffer, setTimeout, clearTimeout, console });
+  vm.runInContext(fs.readFileSync(path.join(ext, "js/core.js"), "utf8"), win);
+  const core = win.window.uRubCore.makeCore({ req: require, extDir: ext, log: console.log, evalES: async c => vm.runInContext(c, ctx) });
   await core.start();
   const ff = cp.execFileSync(full[0], full.slice(1).concat("--check")); console.log(ff.toString().trim());
   // ролик делаем самим движком: ffmpeg лежит внутри программы
@@ -53,9 +57,9 @@ vm.runInContext(fs.readFileSync(path.join(src, "jsx/host.jsx"), "utf8"), ctx);
   assert.strictEqual(w.frames, info.frames);
   await core.relink(media, w.out); assert.strictEqual(src1.path, w.out);
   await core.relink(w.out, media); assert.strictEqual(src1.path, media);
-  await assert.rejects(core.relink("/нет/такого", media));
+  await assert.rejects(core.relink("/нет/такого", media).catch(e => { throw new Error(e.message); }));
   // отмена
   const c = core.render(s.clips[0], s.seq, s.project, set, { fmt: "prores", whole: true }); setTimeout(() => core.post("/api/cancel"), 700);
-  await assert.rejects(c, /Отменено/);
+  await assert.rejects(c.catch(e => { throw new Error(e.message); }), /Отменено/);
   core.stop(); console.log("Панель: все проверки пройдены"); setTimeout(() => process.exit(0), 500);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 REPO = "umarzvision/urub"
 
 

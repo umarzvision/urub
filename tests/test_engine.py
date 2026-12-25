@@ -143,6 +143,25 @@ def test_files():
     print("  файлы, цвет, звук, таймкод, клип таймлайна: ok")
 
 
+def test_disk_space():
+    src = os.path.join(D, "g.mp4")
+    ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=50:d=2", "-f", "lavfi", "-i", "sine=d=2", "-vf",
+       "scale=out_range=pc:out_color_matrix=bt709,format=yuvj420p", "-c:v", "libx264", "-color_range", "pc", "-colorspace", "bt709", src)
+    r = core.process_file(src, os.path.join(D, "g_out.mp4"), {"bands": False}, "mp4")
+    a, b = (core.read_frames(f, 30, 1, core.probe(f))[0] for f in (src, r["out"]))
+    j = core.probe(r["out"])
+    assert j["audio"] and abs(j["duration"] - 2) < 0.1 and np.abs((b.astype(float) - a).mean((0, 1))).max() < 1.2
+    real, core.shutil.disk_usage = core.shutil.disk_usage, lambda p: type("U", (), {"free": 1000})
+    try:
+        core.process_file(src, os.path.join(D, "no.mov"), {"bands": False}, "prores")
+        assert False
+    except core.ProcessError as e:
+        assert "места" in str(e)
+    finally:
+        core.shutil.disk_usage = real
+    print("  полный диапазон (GoPro), звук, место на диске: ok")
+
+
 def test_analyze():
     p = os.path.join(D, "low.mp4")
     ff("-f", "lavfi", "-i", "testsrc2=s=1280x720:r=25:d=2", "-c:v", "libx264", "-b:v", "250k", "-pix_fmt", "yuv420p", p)

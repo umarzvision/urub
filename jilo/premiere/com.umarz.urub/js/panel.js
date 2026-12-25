@@ -44,7 +44,7 @@
   all("#dir button", function (b) { b.onclick = function () { set.direction = b.dataset.d; paint(); preview(50); }; });
   $("strength").oninput = function () { set.strength = this.value / 100; paint(); preview(150); };
   all("#mode button", function (b) { b.onclick = function () { opt.mode = b.dataset.m; save(); paint(); }; });
-  $("fmt").onchange = function () { opt.fmt = this.value; save(); };
+  $("fmt").onchange = function () { opt.fmt = this.value; save(); paint(); };
   $("dis").onchange = function () { opt.disable = this.checked; save(); };
 
   function works() { return set.bands || set.flicker || set.denoise || set.dust || set.compress > 0 || set.sharpen > 0.005 || set.neural > 0; }
@@ -63,6 +63,15 @@
     $("go").disabled = busy || !n || !works() || !core.installed();
     $("go").textContent = n > 1 ? "Очистить клипы: " + n : "Очистить";
     if (clip()) perClip[key(clip())] = set;
+    var c = clip(), t = "", cls = "hint";
+    if (c && info && loaded === c.media) {
+      var whole = opt.mode === "whole", sec = whole ? info.duration : 0;
+      if (!whole) sel.clips.forEach(function (x) { sec += (Number(x.end) - Number(x.start)) / R.TICKS; });
+      var gb = R.sizeOf(opt.fmt, info.w, info.h, whole ? info.fps : R.TICKS / Number(sel.seq.frameTicks), sec) / 1e9;
+      t = "Обработает " + R.fmtTime(sec) + " видео, займёт на диске примерно " + (gb < 1 ? Math.max(1, Math.round(gb * 1000)) + " МБ." : (gb < 10 ? gb.toFixed(1).replace(".", ",") : Math.round(gb)) + " ГБ.");
+      if (sec > 300) { cls += " warn"; t += " Это надолго, возможно на часы. Быстрее сначала смонтировать, а потом чистить только нужные куски через «Только этот клип»."; }
+    }
+    $("sizeHint").className = cls; $("sizeHint").textContent = t;
   }
 
   // ---------------------------------------------------------------- выделение на таймлайне
@@ -97,7 +106,7 @@
   function load(c) {
     if (loaded === c.media && info) return Promise.resolve(info);
     $("diag").textContent = ready ? "Открываю файл…" : "Запускаю движок…";
-    return core.post("/api/load", { path: c.media }).then(function (i) { loaded = c.media; info = i; ready = true; return i; });
+    return core.post("/api/load", { path: c.media }).then(function (i) { loaded = c.media; info = i; ready = true; paint(); return i; });
   }
 
   function analyze(force) {

@@ -16,6 +16,7 @@ uRub (бывший Jilo) — движок.
 import math
 import os
 import re
+import shutil
 import sys
 import time
 import subprocess
@@ -659,8 +660,9 @@ def _venc(fmt, W, H):
     return v, "yuv420p", ["-c:a", "aac", "-b:a", "320k"], ".mp4"
 
 
-def open_encoder(path, info, fps, fmt, deep):
-    vargs, pix, _, _ = _venc(fmt, info["w"], info["h"])
+def open_encoder(path, info, fps, fmt, deep, audio=None):
+    """audio — файл, из которого сразу взять звук и таймкод (без второго прохода и второй копии на диске)."""
+    vargs, pix, aargs, _ = _venc(fmt, info["w"], info["h"])
     vf = ["scale=out_color_matrix=%s:out_range=tv:flags=accurate_rnd+full_chroma_int" % info["matrix"], "format=" + pix]
     if info["w"] % 2 or info["h"] % 2:
         vf.insert(0, "pad=ceil(iw/2)*2:ceil(ih/2)*2")
@@ -673,10 +675,23 @@ def open_encoder(path, info, fps, fmt, deep):
     if info["trc"] or known:
         tags += ["-color_trc", info["trc"] or "bt709"]
     mov = ["-movflags", "+write_colr"]
+    src, maps = [], []
+    if audio:
+        src = ["-i", audio]
+        maps = ["-map", "0:v:0", "-map", "1:a?"] + aargs
+        if info["tc"]:
+            maps += ["-timecode", info["tc"]]
     return _popen([get_ffmpeg(), "-nostdin", "-y", "-loglevel", "error", "-f", "rawvideo",
                    "-pix_fmt", "bgr48le" if deep else "bgr24", "-s", "%dx%d" % (info["w"], info["h"]),
-                   "-r", "%d/%d" % (fps.numerator, fps.denominator), "-i", "-", "-vf", ",".join(vf)]
+                   "-r", "%d/%d" % (fps.numerator, fps.denominator), "-i", "-"] + src + maps + ["-vf", ",".join(vf)]
                   + vargs + tags + mov + [path], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def output_size(fmt, info, fps, sec):
+    """Примерный размер результата, байт."""
+    k = info["w"] * info["h"] / 2073600
+    mbit = max(20, 60 * k) if fmt == "mp4" else (220 if fmt == "prores" else 102) * k * fps / 29.97
+    return mbit * 125000 * sec
 
 
 def output_name(inp, settings, fmt="mp4"):
@@ -735,11 +750,16 @@ def process_file(inp, out, settings, fmt="mp4", clip=None, progress=None, cancel
         k0 = max(0, pos[0] - chain.lead)
         count = pos[-1] - k0 + chain.lead + 1
     total = len(pos) if pos else info["frames"]
-    _, _, aargs, ext = _venc(fmt, info["w"], info["h"])
-    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    ext = _venc(fmt, info["w"], info["h"])[3]
+    folder = os.path.dirname(os.path.abspath(out))
+    os.makedirs(folder, exist_ok=True)
+    need, free = output_size(fmt, info, float(fps), total / float(fps)), shutil.disk_usage(folder).free
+    if need > free:
+        raise ProcessError("Не хватит места на диске: нужно примерно %d ГБ, свободно %d ГБ. Выберите формат поменьше или кусок покороче."
+                           % (round(need / 1e9) or 1, free // 1e9))
     tmp = out + ".part" + ext
     dec = open_decoder(inp, info, k0, count, deep_in)
-    enc = open_encoder(tmp, info, fps, fmt, deep_out)
+    enc = open_encoder(tmp, info, fps, fmt, deep_out, None if clip or not (info["audio"] or info["tc"]) else inp)
     st = {"written": 0, "last": 0.0, "frame": None}
     t0 = time.time()
     cancelled, err = False, None
@@ -802,19 +822,7 @@ def process_file(inp, out, settings, fmt="mp4", clip=None, progress=None, cancel
         _rm(tmp)
         return {"ok": False, "error": msg.strip() or err or "Ошибка кодирования"}
 
-    if clip or (not info["audio"] and not info["tc"]):
-        os.replace(tmp, out)
-    else:
-        mux = [get_ffmpeg(), "-nostdin", "-y", "-loglevel", "error", "-i", tmp, "-i", inp, "-map", "0:v:0", "-map", "1:a?",
-               "-c:v", "copy"] + aargs
-        if info["tc"]:
-            mux += ["-timecode", info["tc"]]
-        if _run(mux + [out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0 and os.path.exists(out):
-            _rm(tmp)
-        else:
-            _rm(out)
-            _rm(tmp)
-            return {"ok": False, "error": "Не удалось собрать файл со звуком. Проверьте свободное место на диске."}
+    os.replace(tmp, out)
     if progress:
         progress(st["written"], st["written"], st["written"] / max(time.time() - t0, 1e-3))
     return {"ok": True, "out": out, "frames": st["written"], "seconds": round(time.time() - t0, 1)}
