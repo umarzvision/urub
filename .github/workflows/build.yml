@@ -34,6 +34,7 @@ jobs:
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=$((Get-Content VERSION).Trim())" installer\urub.iss
       - name: Install, update over itself, relaunch, uninstall
+        timeout-minutes: 12
         shell: pwsh
         run: |
           $s = (Get-ChildItem dist\uRub-Setup-*.exe).FullName; $app = "$env:LOCALAPPDATA\Programs\uRub"
@@ -41,7 +42,9 @@ jobs:
           & "$app\urub-cli.exe" --install-panel; if ($LASTEXITCODE) { exit 1 }
           if (-not (Test-Path "$env:APPDATA\Adobe\CEP\extensions\com.umarz.urub\js\enhance-ui.js")) { throw "no panel" }
           $p = Start-Process "$app\urub-cli.exe" "--serve" -PassThru -WindowStyle Hidden; Start-Sleep 3
-          Start-Process $s "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /RELAUNCH=1" -Wait
+          # -Wait ждал бы и открытую установщиком программу, поэтому ждём только сам установщик
+          $u = Start-Process $s "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /RELAUNCH=1" -PassThru
+          if (-not $u.WaitForExit(240000)) { Get-Process | Where-Object { $_.Path -like "*uRub*" } | Format-Table Id, Path; throw "installer hangs" }
           & "$app\urub-cli.exe" --check; if ($LASTEXITCODE) { exit 1 }
           Start-Sleep 5; if (-not (Get-Process uRub -ErrorAction SilentlyContinue)) { throw "not relaunched" }
           Stop-Process -Name uRub -Force
