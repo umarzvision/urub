@@ -55,6 +55,8 @@ class Net:
                     so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
                 p = [prov] if prov == "CPUExecutionProvider" else [prov, "CPUExecutionProvider"]
                 s = ort.InferenceSession(model_path(), so, providers=p)
+                if s.get_providers()[0] != prov:       # onnxruntime молча перешёл на процессор
+                    continue
                 s.run(None, {"input": np.zeros((1, 3, self.TILE, self.TILE), np.float32)})
                 self.sess, self.device = s, name
                 break
