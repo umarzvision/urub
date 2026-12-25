@@ -10,16 +10,22 @@ uRub (бывший Jilo) — движок.
   • сглаживание экрана — убирает шум и пиксельную сетку там, где фильтр
     осветлял полосы;
   • цвет экрана: синий по умолчанию или любой, взятый пипеткой;
-  • область: можно ограничить работу прямоугольником.
+  • область: можно ограничить работу прямоугольником;
+  • улучшение картинки (enhance.py): шум от нехватки света, следы сжатия, резкость.
 """
+import math
 import os
+import re
 import sys
 import time
 import subprocess
 from collections import deque
+from fractions import Fraction
 
 import numpy as np
 import cv2
+
+from . import enhance
 
 # ---------------------------------------------------------------- константы
 VAL_MIN, VAL_MAX = 30, 250
@@ -44,6 +50,8 @@ DEFAULTS = {
     "color": None,          # None — синий экран; [h, s, v] — цвет с пипетки (OpenCV HSV)
     "region": None,         # None — весь кадр; [x0, y0, x1, y1] в долях 0..1
 }
+DEFAULTS.update(enhance.DEFAULTS)
+DEFAULTS["sharpen"] = 0.0
 
 PRESETS = {
     "soft":   {"strength": 0.7,  "ceiling": 1.6,  "smooth": 0.25},
@@ -57,6 +65,8 @@ def settings_from(d=None):
     for k, v in (d or {}).items():
         if k in s:
             s[k] = v
+    enhance.clean_settings(s)
+    s["sharpen_on"] = s["sharpen"] > 0.005
     s["strength"] = float(min(max(float(s["strength"]), 0.0), 1.0))
     s["ceiling"] = float(min(max(float(s["ceiling"]), 1.05), 3.0))
     s["smooth"] = float(min(max(float(s["smooth"]), 0.0), 1.0))
@@ -219,6 +229,8 @@ class Processor:
         fr.img = img
         work = cv2.transpose(img) if self.s["direction"] == "v" else img
         fr.work = work
+        if work.dtype != np.uint8:                 # анализ — по 8 битам, сама правка — в полной точности
+            work = cv2.convertScaleAbs(work, alpha=1 / 257.0)
         small = cv2.resize(work, (work.shape[1] // 2, work.shape[0] // 2), interpolation=cv2.INTER_AREA)
         hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
         hs = self._color_mask(hsv)
@@ -362,7 +374,7 @@ class Processor:
             w = cv2.resize(wmap, (work.shape[1], work.shape[0]), interpolation=cv2.INTER_LINEAR)
             w3 = cv2.merge([w, w, w])
             out = out + (blur - out) * w3
-        out = np.clip(out, 0, 255).astype(np.uint8)
+        out = np.clip(out, 0, 255).astype(np.uint8) if work.dtype == np.uint8 else np.clip(out, 0, 65535).astype(np.uint16)
         if self.s["direction"] == "v":
             out = cv2.transpose(out)
         return cur.idx, cur.img, out, stats
@@ -418,42 +430,191 @@ class Processor:
         return res
 
 
-def process_list(frames, settings, want=None):
-    """Обработать список кадров целиком; want — индекс нужного кадра (или None — все)."""
-    p = Processor(settings)
-    out = {}
-    for f in frames:
-        for i, a, b, st in p.push(f):
-            if want is None or i == want:
-                out[i] = (a, b, st)
-    for i, a, b, st in p.flush():
-        if want is None or i == want:
-            out[i] = (a, b, st)
-    return out
+# ---------------------------------------------------------------- цепочка фильтров
+class Chain:
+    """Полосы и мерцание -> улучшение картинки. Результат: (index, исходный, обработанный, stats)."""
+
+    def __init__(self, settings, profile=None, out16=False):
+        self.s = settings_from(settings)
+        self.p = Processor(self.s) if (self.s["bands"] or self.s["flicker"]) else None
+        self.e = enhance.Enhancer(self.s, self.s["profile"] or profile, out16) if enhance.active(self.s) else None
+        self.n = 0
+
+    @property
+    def lead(self):
+        """Сколько кадров вокруг нужно фильтрам."""
+        return (2 * WIN if self.p else 0) + (self.e.delay if self.e else 0)
+
+    def _pass(self, items, flush=False):
+        if self.e is None:
+            return items
+        res = []
+        for i, a, b, st in items:
+            res += self.e.push(b, (i, a, st))
+        if flush:
+            res += self.e.flush()
+        return [(x[0], x[1], out, x[2]) for _, _, out, x in res]
+
+    def push(self, img):
+        items = self.p.push(img) if self.p else [(self.n, img, img, {})]
+        self.n += 1
+        return self._pass(items)
+
+    def flush(self):
+        return self._pass(self.p.flush() if self.p else [], True)
 
 
 # ---------------------------------------------------------------- видео
+MATRIX = {"bt709": "bt709", "smpte170m": "bt601", "bt470bg": "bt601", "bt2020nc": "bt2020", "bt2020c": "bt2020",
+          "smpte240m": "smpte240m", "fcc": "fcc"}
+SPACE = {"bt709": "bt709", "bt601": "smpte170m", "bt2020": "bt2020nc"}
+NICE = {23.98: (24000, 1001), 23.976: (24000, 1001), 29.97: (30000, 1001), 47.95: (48000, 1001),
+        59.94: (60000, 1001), 119.88: (120000, 1001)}
+
+
+def _rate(txt):
+    v = float(txt[:-1]) * 1000 if txt.endswith("k") else float(txt)
+    for k, f in NICE.items():
+        if abs(v - k) < 0.006:
+            return Fraction(*f)
+    return Fraction(v).limit_denominator(1001)
+
+
 def probe(path):
-    import imageio_ffmpeg
-    gen = imageio_ffmpeg.read_frames(path)
-    meta = gen.__next__()
-    gen.close()
-    W, H = meta["size"]
-    fps = float(meta.get("fps") or 25.0)
-    dur = float(meta.get("duration") or 0.0)
-    return {"w": int(W), "h": int(H), "fps": fps, "duration": dur, "frames": int(round(dur * fps))}
+    """Свойства видео — из вывода ffmpeg (ffprobe в комплекте нет)."""
+    r = _run([get_ffmpeg(), "-hide_banner", "-i", path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    t = r.stderr.decode("utf-8", "replace")
+    m = re.search(r"Stream #0:\d+[^\n]*?: Video: ([^\n]*)", t)
+    if not m:
+        raise ValueError("Не удалось прочитать видео: " + ((t.strip().splitlines() or [""])[-1])[-200:])
+    v = m.group(1)
+    size = re.search(r"[ ,](\d{2,5})x(\d{2,5})(?=[ ,\n]|$)", v)
+    if not size:
+        raise ValueError("Не удалось определить размер кадра")
+    W, H = int(size.group(1)), int(size.group(2))
+    block = t[m.start():]
+    nxt = block.find("Stream #", 10)
+    rot = re.search(r"rotation of (-?[\d.]+)", block[:nxt if nxt > 0 else None])
+    if rot and int(round(abs(float(rot.group(1))))) % 180 == 90:
+        W, H = H, W
+    avg, tbr = re.search(r"([\d.]+k?) fps", v), re.search(r"([\d.]+k?) tbr", v)
+    a = _rate(avg.group(1)) if avg else None
+    b = _rate(tbr.group(1)) if tbr else None
+    fps = b if b and 0 < b <= 240 else a
+    if not fps:
+        fps = Fraction(25)
+    vfr = bool(a and b and abs(float(a) - float(fps)) / float(fps) > 0.002)
+    d = re.search(r"Duration: (\d+):(\d+):([\d.]+)", t)
+    dur = int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3)) if d else 0.0
+    codec = v.split()[0].strip(",")
+    pf = re.search(r"\b((?:yuvj?|yuva|gbrp|rgb|bgr|rgba|bgra|gray|p0|nv|y2|x2)[a-z0-9]*)(?:\(([^)]*)\))?", v[len(codec):])
+    pix, extra = (pf.group(1), pf.group(2) or "") if pf else ("", "")
+    bits = 8
+    q = re.search(r"p(\d\d)(?:le|be)?$", pix)
+    if q:
+        bits = int(q.group(1))
+    elif pix.startswith(("p010", "y210", "x2")):
+        bits = 10
+    elif pix.startswith(("rgb48", "bgr48", "gray16", "p016")):
+        bits = 16
+    parts = [x.strip() for x in extra.split(",")]
+    rng = "pc" if "pc" in parts or pix.startswith("yuvj") else "tv"
+    prim = trc = space = ""
+    for x in parts:
+        if "/" in x:
+            space, prim, trc = (x.split("/") + ["", ""])[:3]
+        elif x in MATRIX:
+            space = prim = trc = x
+    space, prim, trc = ["" if x in ("unknown", "reserved") else x for x in (space, prim, trc)]
+    if trc in ("bt2020nc", "bt2020c"):
+        trc = "bt2020-10"
+    if prim in ("bt2020nc", "bt2020c"):
+        prim = "bt2020"
+    matrix = MATRIX.get(space) or ("bt709" if H >= 720 or W >= 1280 else "bt601")
+    kb = re.search(r"(\d+) kb/s", v) or re.search(r"bitrate: (\d+) kb/s", t)
+    tc = re.search(r"timecode\s*:\s*(\d\d:\d\d:\d\d[:;]\d\d)", t)
+    sar = re.search(r"SAR (\d+):(\d+)", v)
+    return {"w": W, "h": H, "fps": float(fps), "fps_num": fps.numerator, "fps_den": fps.denominator, "duration": dur,
+            "frames": int(round(dur * float(fps))), "vfr": vfr, "vcodec": codec, "bits": bits, "matrix": matrix,
+            "range": rng, "space": space, "prim": prim, "trc": trc, "vkbps": int(kb.group(1)) if kb else 0,
+            "interlaced": any(x in ("top first", "bottom first", "top coded first (swapped)", "bottom coded first (swapped)") for x in parts),
+            "tc": tc.group(1) if tc else None, "audio": bool(re.search(r"Stream #0:\d+[^\n]*: Audio:", t)),
+            "sar": sar.group(1) + "/" + sar.group(2) if sar and sar.group(1) != sar.group(2) else None}
 
 
-def read_frames(path, start, count, W, H):
-    """Прочитать count кадров начиная с start секунд."""
-    ff = get_ffmpeg()
-    cmd = [ff, "-loglevel", "error", "-ss", "%.4f" % max(start, 0.0), "-i", path,
-           "-map", "0:v:0", "-frames:v", str(int(count)), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    p = _popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    data, _ = p.communicate()
-    fs = W * H * 3
-    n = len(data) // fs
-    return [np.frombuffer(data[i * fs:(i + 1) * fs], np.uint8).reshape(H, W, 3).copy() for i in range(n)]
+def _in_filter(info, deep):
+    vf = []
+    if info["interlaced"]:
+        vf.append("yadif=mode=send_frame:deint=interlaced")
+    if info["vfr"]:
+        vf.append("fps=%d/%d" % (info["fps_num"], info["fps_den"]))
+    vf.append("scale=in_color_matrix=%s:in_range=%s:flags=accurate_rnd+full_chroma_int+full_chroma_inp" % (info["matrix"], info["range"]))
+    vf.append("format=" + ("bgr48le" if deep else "bgr24"))
+    return ",".join(vf)
+
+
+def open_decoder(path, info, k0=0, count=None, deep=False):
+    """ffmpeg, который отдаёт кадры начиная с номера k0."""
+    cmd = [get_ffmpeg(), "-nostdin", "-loglevel", "error", "-threads", "0"]
+    if k0 > 0:
+        cmd += ["-ss", "%.6f" % ((k0 - 0.5) * info["fps_den"] / info["fps_num"])]
+    cmd += ["-i", path, "-map", "0:v:0", "-an", "-sn", "-dn", "-vf", _in_filter(info, deep)]
+    if count:
+        cmd += ["-frames:v", str(int(count))]
+    cmd += ["-f", "rawvideo", "-"]
+    return _popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=info["w"] * info["h"] * 6)
+
+
+def iter_frames(p, info, deep=False):
+    H, W = info["h"], info["w"]
+    fs = W * H * (6 if deep else 3)
+    while True:
+        raw = p.stdout.read(fs)
+        if len(raw) < fs:
+            return
+        yield np.frombuffer(raw, np.uint16 if deep else np.uint8).reshape(H, W, 3)
+
+
+def read_frames(path, k0, count, info):
+    """Прочитать count кадров (8 бит) начиная с кадра k0."""
+    p = open_decoder(path, info, k0, count)
+    try:
+        return list(iter_frames(p, info))
+    finally:
+        p.kill()
+        p.wait()
+
+
+def sample_frames(path, info, n=5, lo=0, hi=None):
+    """n кадров, равномерно по видео (или по куску lo..hi)."""
+    hi = info["frames"] - 1 if hi is None else hi
+    hi = max(min(hi, info["frames"] - 1), lo)
+    out = []
+    for i in sorted({int(lo + (hi - lo) * (j + 0.5) / n) for j in range(n)}):
+        out += read_frames(path, i, 1, info)
+    return out
+
+
+def analyze(path, info, lo=0, hi=None):
+    """Автоподбор: профиль шума, следы сжатия, есть ли полосы LED-экрана."""
+    fr = sample_frames(path, info, 5, lo, hi)
+    if not fr:
+        raise ValueError("Не удалось прочитать кадры")
+    r = enhance.suggest(info, fr)
+    hi = info["frames"] - 1 if hi is None else hi
+    mid = max(lo, (lo + hi) // 2 - WIN)
+    seq = read_frames(path, mid, 2 * WIN + 1, info)
+    r["settings"].update(bands=False, direction="h")
+    best = 1.06
+    if len(seq) > WIN:
+        for d in ("h", "v"):
+            p = Processor({"bands": True, "direction": d})
+            st = p.render_index(p.analyze_list(seq), len(seq) // 2)[3]
+            if st["active"] and st["frac"] >= 0.14 and st["gain_max"] > best + (0.05 if d == "v" else 0):
+                best = st["gain_max"]
+                r["settings"].update(bands=True, direction=d)
+    r["bands"] = round(best, 2) if r["settings"]["bands"] else None
+    return r
 
 
 _HW_CACHE = {}
@@ -484,128 +645,187 @@ def hw_encoder():
 
 
 def _venc(fmt, W, H):
-    if fmt == "prores":
-        return ["-c:v", "prores_ks", "-profile:v", "3", "-pix_fmt", "yuv422p10le"], ["-c:a", "pcm_s16le"], ".mov"
+    if fmt in ("prores", "prores_lt"):
+        return ["-c:v", "prores_ks", "-profile:v", "3" if fmt == "prores" else "1", "-vendor", "apl0"], "yuv422p10le", \
+               ["-c:a", "pcm_s16le"], ".mov"
     br = "%dM" % max(20, int(60 * (W * H) / (1920 * 1080)))
     hw = hw_encoder()
     if hw == "h264_nvenc":
         v = ["-c:v", hw, "-preset", "p5", "-rc", "vbr", "-cq", "16", "-b:v", br, "-maxrate", br]
-    elif hw == "h264_videotoolbox":
-        v = ["-c:v", hw, "-b:v", br]
-    elif hw in ("h264_qsv", "h264_amf"):
+    elif hw:
         v = ["-c:v", hw, "-b:v", br]
     else:
         v = ["-c:v", "libx264", "-preset", "fast", "-crf", "14"]
-    return v + ["-pix_fmt", "yuv420p"], ["-c:a", "aac", "-b:a", "320k"], ".mp4"
+    return v, "yuv420p", ["-c:a", "aac", "-b:a", "320k"], ".mp4"
 
 
-def output_name(inp, settings, fmt="mp4", suffix=""):
-    base = os.path.splitext(inp)[0]
-    ext = ".mov" if fmt == "prores" else ".mp4"
-    s = settings_from(settings)
-    tag = "_jilo_s%g_p%g" % (s["strength"], s["ceiling"])
-    cand = base + tag + suffix + ext
-    n = 2
+def open_encoder(path, info, fps, fmt, deep):
+    vargs, pix, _, _ = _venc(fmt, info["w"], info["h"])
+    vf = ["scale=out_color_matrix=%s:out_range=tv:flags=accurate_rnd+full_chroma_int" % info["matrix"], "format=" + pix]
+    if info["w"] % 2 or info["h"] % 2:
+        vf.insert(0, "pad=ceil(iw/2)*2:ceil(ih/2)*2")
+    if info["sar"]:
+        vf.append("setsar=" + info["sar"])
+    tags = ["-color_range", "tv", "-colorspace", info["space"] or SPACE.get(info["matrix"], "bt709")]
+    known = info["matrix"] == "bt709"
+    if info["prim"] or known:
+        tags += ["-color_primaries", info["prim"] or "bt709"]
+    if info["trc"] or known:
+        tags += ["-color_trc", info["trc"] or "bt709"]
+    mov = ["-movflags", "+write_colr"]
+    return _popen([get_ffmpeg(), "-nostdin", "-y", "-loglevel", "error", "-f", "rawvideo",
+                   "-pix_fmt", "bgr48le" if deep else "bgr24", "-s", "%dx%d" % (info["w"], info["h"]),
+                   "-r", "%d/%d" % (fps.numerator, fps.denominator), "-i", "-", "-vf", ",".join(vf)]
+                  + vargs + tags + mov + [path], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+
+
+def output_name(inp, settings, fmt="mp4"):
+    ext = ".mov" if fmt.startswith("prores") else ".mp4"
+    base = os.path.splitext(inp)[0] + "_uRub"
+    cand, n = base + ext, 2
     while os.path.exists(cand):
-        cand = base + tag + suffix + "_%d" % n + ext
+        cand = base + "_%d" % n + ext
         n += 1
     return cand
 
 
-def process_file(inp, out, settings, fmt="mp4", start=None, seconds=None, compare=False,
-                 progress=None, cancel=None):
-    """Обработать файл. progress(done, total, speed_fps) вызывается периодически.
-    cancel() -> True — остановить. Возвращает dict с итогом."""
+# ---------------------------------------------------------------- обработка
+TICKS = 254016000000            # тики Premiere в секунде
+
+
+class ProcessError(Exception):
+    pass
+
+
+def clip_positions(clip, info):
+    """Номер кадра исходника для каждого кадра клипа на таймлайне Premiere.
+
+    clip: in_ticks, out_ticks, timeline_ticks, seq_frame_ticks, speed, interp_fps, reversed."""
+    if clip.get("reversed"):
+        raise ProcessError("Клип проигрывается назад. Для него выберите «Весь исходник».")
+    native = Fraction(info["fps_num"], info["fps_den"])
+    fi = float(clip.get("interp_fps") or 0)
+    fi = _rate("%.3f" % fi) if fi > 0 and abs(fi - float(native)) / float(native) > 0.0005 else native
+    ft = int(float(clip["seq_frame_ticks"]))
+    seq = Fraction(TICKS, ft)
+    speed = Fraction(abs(float(clip.get("speed") or 1))).limit_denominator(100000)
+    n = max(1, int(round(int(float(clip["timeline_ticks"])) / ft)))
+    x0 = Fraction(int(float(clip["in_ticks"])), TICKS) * fi
+    step = speed * fi / seq
+    last = max(0, info["frames"] - 1)
+    return [min(max(int(math.floor(float(x0 + j * step) + 1e-3)), 0), last) for j in range(n)], seq
+
+
+def process_file(inp, out, settings, fmt="mp4", clip=None, progress=None, cancel=None, profile=None):
+    """Обработать файл целиком (со звуком) или клип таймлайна (clip, только картинка).
+    progress(done, total, speed_fps); cancel() -> True — остановить. Возвращает dict с итогом."""
     info = probe(inp)
-    W, H, fps = info["w"], info["h"], info["fps"]
-    total = info["frames"]
-    cut = []
-    if start:
-        cut += ["-ss", str(start)]
-    if seconds:
-        cut += ["-t", str(seconds)]
-        total = int(round(float(seconds) * fps))
-    ff = get_ffmpeg()
-    vargs, aargs, ext = _venc(fmt, W, H)
-    tmp = out + ".video_tmp" + ext
-    dec = _popen([ff, "-loglevel", "error", "-threads", "0"] + cut + ["-i", inp, "-map", "0:v:0",
-                 "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
-                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=W * H * 3 * 4)
-    ow = W * 2 if compare else W
-    enc = _popen([ff, "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % (ow, H),
-                  "-r", "%g" % fps, "-i", "-"] + vargs + [tmp], stdin=subprocess.PIPE, stderr=subprocess.PIPE)
-    proc = Processor(settings)
-    fs = W * H * 3
-    written = 0
+    s = settings_from(settings)
+    fps = Fraction(info["fps_num"], info["fps_den"])
+    pos, k0, count = None, 0, None
+    if clip:
+        pos, fps = clip_positions(clip, info)
+    deep_in = info["bits"] > 8
+    if (s["denoise"] or s["compress"] > 0) and not s["profile"] and profile is None:
+        profile = enhance.measure_profile(sample_frames(inp, info, 5, pos[0] if pos else 0, pos[-1] if pos else None))
+    out16 = fmt.startswith("prores")
+    chain = Chain(s, profile, out16)
+    deep_out = deep_in or (out16 and chain.e is not None)
+    if pos:
+        k0 = max(0, pos[0] - chain.lead)
+        count = pos[-1] - k0 + chain.lead + 1
+    total = len(pos) if pos else info["frames"]
+    _, _, aargs, ext = _venc(fmt, info["w"], info["h"])
+    os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
+    tmp = out + ".part" + ext
+    dec = open_decoder(inp, info, k0, count, deep_in)
+    enc = open_encoder(tmp, info, fps, fmt, deep_out)
+    st = {"written": 0, "last": 0.0, "frame": None}
     t0 = time.time()
-    last = 0.0
-    cancelled = False
-    err = None
+    cancelled, err = False, None
+
+    def write(b):
+        enc.stdin.write(np.ascontiguousarray(b).data)
+        st["written"] += 1
 
     def emit(items):
-        nonlocal written, last
-        for _, a, b, _ in items:
-            frame = np.hstack([a, b]) if compare else b
-            enc.stdin.write(frame.tobytes())
-            written += 1
+        for i, _, b, _ in items:
+            if deep_out and b.dtype == np.uint8:
+                b = cv2.multiply(b, 257.0, dtype=cv2.CV_16U)
+            if pos is None:
+                write(b)
+            else:
+                while st["written"] < len(pos) and pos[st["written"]] == k0 + i:
+                    write(b)
+            st["frame"] = b
         now = time.time()
-        if progress and now - last > 0.4:
-            last = now
-            progress(written, total, written / max(now - t0, 1e-3))
+        if progress and now - st["last"] > 0.4:
+            st["last"] = now
+            progress(st["written"], total, st["written"] / max(now - t0, 1e-3))
 
     try:
-        while True:
+        for img in iter_frames(dec, info, deep_in):
             if cancel and cancel():
                 cancelled = True
                 break
-            raw = dec.stdout.read(fs)
-            if len(raw) < fs:
+            emit(chain.push(img))
+            if pos and st["written"] >= len(pos):
                 break
-            emit(proc.push(np.frombuffer(raw, np.uint8).reshape(H, W, 3).copy()))
         if not cancelled:
-            emit(proc.flush())
+            emit(chain.flush())
+            while pos and st["frame"] is not None and st["written"] < len(pos):   # файл оказался короче клипа
+                write(st["frame"])
+            if st["frame"] is None:
+                err = "Не удалось прочитать кадры исходника"
     except (BrokenPipeError, OSError) as e:
-        err = "Ошибка кодирования: %s" % e
-    finally:
-        try:
-            dec.kill()
-        except Exception:
-            pass
-        if cancelled:
-            try:
-                enc.kill()
-            except Exception:
-                pass
-        try:
-            enc.stdin.close()
-        except Exception:
-            pass
+        err = "Ошибка записи: %s" % e
+    except Exception:
+        for p in (dec, enc):
+            p.kill()
         enc.wait()
-
+        _rm(tmp)
+        raise
+    dec.kill()
+    dec.wait()
     if cancelled:
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
+        enc.kill()
+        enc.wait()
+        _rm(tmp)
         return {"ok": False, "cancelled": True}
+    try:
+        enc.stdin.close()
+    except Exception:
+        pass
+    msg = enc.stderr.read().decode("utf-8", "ignore")[-400:]
+    enc.wait()
     if enc.returncode != 0 or err:
-        msg = (enc.stderr.read().decode("utf-8", "ignore") if enc.stderr else "")[-400:]
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-        return {"ok": False, "error": err or ("ffmpeg: " + msg)}
+        _rm(tmp)
+        return {"ok": False, "error": msg.strip() or err or "Ошибка кодирования"}
 
-    mux = [ff, "-y", "-loglevel", "error", "-i", tmp] + cut + ["-i", inp, "-map", "0:v:0", "-map", "1:a:0?",
-           "-c:v", "copy"] + aargs + ["-shortest", out]
-    r = _run(mux, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    if r.returncode == 0 and os.path.exists(out):
-        try:
-            os.remove(tmp)
-        except OSError:
-            pass
-    else:
+    if clip or (not info["audio"] and not info["tc"]):
         os.replace(tmp, out)
+    else:
+        mux = [get_ffmpeg(), "-nostdin", "-y", "-loglevel", "error", "-i", tmp, "-i", inp, "-map", "0:v:0", "-map", "1:a?",
+               "-c:v", "copy"] + aargs
+        if info["tc"]:
+            mux += ["-timecode", info["tc"]]
+        if _run(mux + [out], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0 and os.path.exists(out):
+            _rm(tmp)
+        else:
+            _rm(out)
+            _rm(tmp)
+            return {"ok": False, "error": "Не удалось собрать файл со звуком. Проверьте свободное место на диске."}
     if progress:
-        progress(written, written, written / max(time.time() - t0, 1e-3))
-    return {"ok": True, "out": out, "frames": written, "seconds": round(time.time() - t0, 1)}
+        progress(st["written"], st["written"], st["written"] / max(time.time() - t0, 1e-3))
+    return {"ok": True, "out": out, "frames": st["written"], "seconds": round(time.time() - t0, 1)}
+
+
+def _rm(p):
+    for _ in range(5):
+        try:
+            os.remove(p)
+            return
+        except FileNotFoundError:
+            return
+        except OSError:
+            time.sleep(0.2)

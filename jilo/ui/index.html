@@ -125,7 +125,7 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
 .sw input:checked+span{background:var(--yel);border-color:var(--yel)}
 .sw input:checked+span::after{left:18px;background:#111}
 .presets{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
-.presets button{height:54px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--mute)}
+.presets button{height:32px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--mute)}
 .presets button b{color:var(--text);font-size:12.5px;font-weight:600}
 .presets button small{font-size:10.5px}
 .presets button:hover{border-color:var(--line2)}
@@ -172,6 +172,14 @@ kbd{font-family:inherit;font-size:10.5px;color:var(--mute);border:1px solid var(
   .tool{font-size:0;gap:0}.tool svg{margin:0}
   .fname{max-width:220px}
 }
+
+details.more{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}details.more summary{cursor:pointer;font-weight:600;outline:none}
+select,.kv input[type=text]{flex:1;min-width:0;height:28px;background:var(--bg);color:var(--text);border:1px solid var(--line2);border-radius:7px;padding:0 8px;font:12px var(--font);user-select:text}
+.card.dim .body{display:none}.card.dim .ch{margin-bottom:0}
+.sw input:focus-visible+span{box-shadow:0 0 0 2px var(--acc)}
+.upd{display:none;align-items:center;gap:10px;font-size:12px;color:var(--mute)}.upd.on{display:flex}
+.pop{position:absolute;right:16px;top:50px;width:300px;z-index:40;background:var(--panel2);border:1px solid var(--line2);border-radius:12px;padding:14px;display:none;box-shadow:0 12px 40px rgba(0,0,0,.5)}.pop.on{display:block}
+.viewport{cursor:default}.viewport.zoomed{cursor:grab}.viewport.zoomed.cursor-pick,.cursor-pick{cursor:crosshair}
 </style>
 </head>
 <body>
@@ -179,12 +187,21 @@ kbd{font-family:inherit;font-size:10.5px;color:var(--mute);border:1px solid var(
   <header>
     <div>
       <div class="logo"><i>u</i>Rub</div>
-      <div class="tag">полосы и мерцание LED-экранов</div>
+      <div class="tag">чистая картинка: шум, сжатие, полосы LED</div>
     </div>
     <div class="fileinfo" id="fileinfo"><span class="chip">Видео не открыто</span></div>
+    <div class="upd" id="upd"><span id="updText"></span><button class="btn primary" id="updGo"></button></div>
+    <button class="btn ghost" id="btnMenu" title="Обновления и панель Premiere">Настройки</button>
     <button class="btn" id="btnOpen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Открыть видео</button>
   </header>
 
+  <div class="pop" id="pop">
+    <b>uRub <span id="ver"></span></b><p class="hint" id="updState">Обновления ещё не проверялись</p>
+    <div class="kv"><div class="k">Обновлять автоматически</div><label class="sw"><input type="checkbox" id="autoUpd"><span></span></label></div>
+    <button class="btn small" id="updCheck" style="margin-top:10px">Проверить обновления</button>
+    <div class="row" style="border-top:1px solid var(--line);padding-top:12px"><b>Панель в Premiere Pro</b><p class="hint" id="panelText"></p>
+    <button class="btn small" id="panelBtn" style="margin-top:8px"></button></div>
+  </div>
   <main>
     <section class="left">
       <div class="toolbar">
@@ -193,10 +210,14 @@ kbd{font-family:inherit;font-size:10.5px;color:var(--mute);border:1px solid var(
           <button data-v="side" title="До и после рядом">Рядом</button>
           <button data-v="a" title="Только исходник">До</button>
           <button data-v="b" title="Только результат">После</button>
+          <button data-v="noise" title="Что именно убрано, усилено в 5 раз. Контуров и лиц здесь быть не должно">Шум</button>
+        </div>
+        <div class="seg" id="zoomSeg" title="Колесо мыши тоже меняет масштаб, кадр двигается мышью">
+          <button data-z="1" class="on">Весь</button><button data-z="2">×2</button><button data-z="4">×4</button>
         </div>
         <div class="sep"></div>
-        <button class="tool" id="toolPick" title="Щёлкните по фону экрана, чтобы указать его цвет"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>Пипетка</button>
-        <button class="tool" id="toolRegion" title="Обведите экран рамкой — фильтр будет работать только внутри"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></svg>Область</button>
+        <button class="tool" id="toolPick" data-led title="Щёлкните по фону экрана, чтобы указать его цвет"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z"/></svg>Пипетка</button>
+        <button class="tool" id="toolRegion" data-led title="Обведите экран рамкой — фильтр будет работать только внутри"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/></svg>Область</button>
         <div class="grow"></div>
         <div class="seg" id="motSeg" title="Длина отрывка для просмотра в движении">
           <button data-s="1">1 с</button><button data-s="2" class="on">2 с</button><button data-s="4">4 с</button>
@@ -208,7 +229,7 @@ kbd{font-family:inherit;font-size:10.5px;color:var(--mute);border:1px solid var(
         <div class="empty" id="empty">
           <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 10h16M4 14h16M4 18h16" stroke-dasharray="2 2"/></svg></div>
           <div class="big">Перетащите видео сюда</div>
-          <div class="sub">MP4, MOV, MXF, AVI. Исходник не меняется — результат сохранится рядом с ним.</div>
+          <div class="sub">MP4, MOV, MXF, AVI. Исходник не меняется, результат сохранится рядом с ним.</div>
           <button class="btn primary" id="btnOpen2">Выбрать файл</button>
         </div>
         <div class="viewport wipe" id="viewport" style="display:none">
@@ -238,19 +259,17 @@ kbd{font-family:inherit;font-size:10.5px;color:var(--mute);border:1px solid var(
     <aside>
       <div class="scroll">
         <div class="card">
-          <div class="ch"><div class="n"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg></div><h3>Режим</h3></div>
-          <div class="presets" id="presets">
-            <button data-p="soft"><b>Мягко</b><small>чисто</small></button>
-            <button data-p="medium" class="on"><b>Средне</b><small>баланс</small></button>
-            <button data-p="strong"><b>Сильно</b><small>максимум</small></button>
-            <button data-p="custom"><b>Свой</b><small>ползунки</small></button>
-          </div>
-          <p class="hint" id="presetHint">Баланс: убирает большую часть полос без лишнего шума. Хорош для начала.</p>
+          <div class="ch"><div class="n"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></svg></div><h3>Автоподбор</h3><button class="btn small" id="btnAuto" disabled>Подобрать</button></div>
+          <p class="hint" id="autoText">Откройте видео: uRub сам определит шум, сжатие и полосы экрана и подберёт настройки.</p>
         </div>
-
+        <div id="enh"></div>
         <div class="card" id="cardBands">
-          <div class="ch"><div class="n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7h18M3 12h18M3 17h18"/></svg></div><h3>Полосы экрана</h3><label class="sw"><input type="checkbox" id="bands" checked><span></span></label></div>
+          <div class="ch"><div class="n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7h18M3 12h18M3 17h18"/></svg></div><h3>Полосы LED-экрана</h3><label class="sw"><input type="checkbox" id="bands"><span></span></label></div>
           <div class="body">
+            <div class="presets" id="presets" style="margin-bottom:8px">
+              <button data-p="soft"><b>Мягко</b></button><button data-p="medium" class="on"><b>Средне</b></button><button data-p="strong"><b>Сильно</b></button><button data-p="custom"><b>Свой</b></button>
+            </div>
+            <p class="hint" id="presetHint" style="margin:0 0 10px"></p>
             <div class="seg full" id="dirSeg">
               <button data-d="h" class="on"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 8h18M3 16h18"/></svg>Горизонтальные</button>
               <button data-d="v"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M8 3v18M16 3v18"/></svg>Вертикальные</button>
@@ -286,7 +305,7 @@ kbd{font-family:inherit;font-size:10.5px;color:var(--mute);border:1px solid var(
           </div>
         </div>
 
-        <div class="card">
+        <div class="card" id="cardScreen">
           <div class="ch"><div class="n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></div><h3>Экран</h3></div>
           <div class="kv">
             <div class="swatch" id="swatch" style="background:#3f63c8"></div>
@@ -331,6 +350,7 @@ kbd{font-family:inherit;font-size:10.5px;color:var(--mute);border:1px solid var(
 </div></div>
 <div class="toast" id="toast"></div>
 
+<script src="/ui/enhance-ui.js"></script>
 <script>
 (function(){
 const $=id=>document.getElementById(id);
@@ -340,10 +360,12 @@ const PRESETS={soft:{strength:0.7,ceiling:1.6,smooth:0.25},medium:{strength:0.85
 const HINTS={soft:'Мягко: картинка максимально чистая, самые тёмные полосы могут чуть остаться.',medium:'Баланс: убирает большую часть полос без лишнего шума. Хорош для начала.',strong:'Максимум: закрывает даже самые глубокие полосы. Если появится шум — добавьте сглаживание.',custom:'Свои значения: настройте ползунки ниже.'};
 
 const S={file:null,t:0,view:'wipe',wipe:0.5,tool:null,fmt:'mp4',preset:'medium',motionSec:2,
-  set:{bands:true,direction:'h',strength:0.85,ceiling:1.9,smooth:0.2,flicker:false,flicker_strength:0.8,color:null,region:null},
+  set:Object.assign({bands:false,direction:'h',strength:0.85,ceiling:1.9,smooth:0.2,flicker:false,flicker_strength:0.8,color:null,region:null},JSON.parse(JSON.stringify(EnhanceUI.DEF))),
+  zoom:1,cx:0.5,cy:0.5,wide:0,
   imgA:null,imgB:null,seq:0,motion:null,exporting:false,lastOut:null};
-try{const saved=JSON.parse(localStorage.getItem('jilo.settings')||'null');if(saved){Object.assign(S.set,saved.set||{});S.preset=saved.preset||S.preset;S.fmt=saved.fmt||S.fmt;S.set.color=null;S.set.region=null}}catch(e){}
-function save(){try{localStorage.setItem('jilo.settings',JSON.stringify({set:S.set,preset:S.preset,fmt:S.fmt}))}catch(e){}}
+function save(){clearTimeout(save.t);save.t=setTimeout(()=>API('/api/prefs',{ui:{fmt:S.fmt,ceiling:S.set.ceiling,smooth:S.set.smooth,strength:S.set.strength,preset:S.preset}}).catch(()=>{}),600)}
+const EUI=EnhanceUI.mount({root:$('enh'),settings:()=>S.set,toast:t=>toast(t,3600),changed:()=>{syncUI();schedulePreview(120)},post:(p,d)=>API(p,d),
+  pick:on=>{S.tool=on?'noise':null;if(on){if(!S.file){toast('Сначала откройте видео');S.tool=null}else toast('Обведите ровное место без деталей: стену, небо, тень',4500)}syncUI();layout()}});
 
 function toast(t,ms){const el=$('toast');el.textContent=t;el.classList.add('on');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('on'),ms||2600)}
 function tc(sec){if(!S.file)return'00:00:00:00';const f=S.file.fps,fr=Math.round(sec*f),ff=Math.round(f);const fpart=fr%ff,s=Math.floor(fr/ff);return[Math.floor(s/3600),Math.floor(s/60)%60,s%60,fpart].map(v=>String(v).padStart(2,'0')).join(':')}
@@ -353,6 +375,9 @@ function busy(on,txt){$('busy').classList.toggle('on',!!on);if(txt)$('busyText')
 /* ---------- контролы */
 function rangeFill(el){const p=(el.value-el.min)/(el.max-el.min)*100;el.style.setProperty('--p',p+'%')}
 function syncUI(){
+  EUI.paint();
+  ['cardSmooth','cardScreen'].forEach(i=>$(i).style.display=S.set.bands?'':'none');document.querySelectorAll('[data-led]').forEach(b=>b.style.display=S.set.bands?'':'none');
+  $('btnAuto').disabled=!S.file;document.querySelectorAll('#zoomSeg button').forEach(b=>b.classList.toggle('on',+b.dataset.z===S.zoom));
   $('bands').checked=S.set.bands;$('cardBands').classList.toggle('dim',!S.set.bands);
   $('flicker').checked=S.set.flicker;$('cardFlicker').classList.toggle('dim',!S.set.flicker);
   $('strength').value=Math.round(S.set.strength*100);$('vStrength').textContent=Math.round(S.set.strength*100)+'%';
@@ -384,8 +409,20 @@ $('bands').onchange=e=>{S.set.bands=e.target.checked;changed(false)};
 $('flicker').onchange=e=>{S.set.flicker=e.target.checked;changed(false)};
 document.querySelectorAll('#dirSeg button').forEach(b=>b.onclick=()=>{S.set.direction=b.dataset.d;changed(false)});
 document.querySelectorAll('#fmtSeg button').forEach(b=>b.onclick=()=>{S.fmt=b.dataset.f;syncUI();save();updateOut()});
-document.querySelectorAll('#viewSeg button').forEach(b=>b.onclick=()=>{S.view=b.dataset.v;syncUI();layout()});
+document.querySelectorAll('#viewSeg button').forEach(b=>b.onclick=()=>{const was=S.view;S.view=b.dataset.v;syncUI();layout();if(S.view==='noise'||was==='noise')schedulePreview(0)});
 document.querySelectorAll('#motSeg button').forEach(b=>b.onclick=()=>{S.motionSec=+b.dataset.s;syncUI()});
+document.querySelectorAll('#zoomSeg button').forEach(b=>b.onclick=()=>setZoom(+b.dataset.z));
+function setZoom(z){S.zoom=z;if(z===1){S.cx=S.cy=0.5}syncUI();layout();if(z>1&&S.file&&S.file.w>1600&&S.wide<S.file.w)schedulePreview(0)}
+/* видимая часть кадра в долях: x, y, ширина=высота=1/масштаб */
+function vis(){const d=1/S.zoom;return{x:Math.min(1-d,Math.max(0,S.cx-d/2)),y:Math.min(1-d,Math.max(0,S.cy-d/2)),d}}
+async function analyze(){
+  if(!S.file)return;const f=S.file;$('autoText').textContent='Смотрю, что с картинкой…';busy(true,'Подбираю настройки…');
+  try{const r=await API('/api/analyze',{});if(f!==S.file)return;
+    Object.assign(S.set,r.settings,{profile:null,profileName:null,noise_region:null,neural:0});EUI.setAuto(r);
+    $('autoText').textContent='Определил: шум '+r.noise+', '+(r.compression>0.6?'сильное сжатие':r.compression>0.15?'есть следы сжатия':'сжатие в норме')+(r.bands?', полосы экрана до ×'+String(r.bands).replace('.',','):'')+'.';
+    changed(false)}catch(e){$('autoText').textContent=e.message}
+  busy(false)}
+$('btnAuto').onclick=analyze;
 function setTool(t){S.tool=S.tool===t?null:t;syncUI();$('viewport').classList.toggle('cursor-pick',!!S.tool);if(S.tool==='pick')toast('Щёлкните по фону экрана');if(S.tool==='region')toast('Обведите экран рамкой')}
 $('toolPick').onclick=()=>setTool('pick');$('bPick2').onclick=()=>setTool('pick');
 $('toolRegion').onclick=()=>setTool('region');$('bRegion2').onclick=()=>setTool('region');
@@ -407,14 +444,14 @@ async function loadPath(p){
   busy(true,'Открываю…');hideErr();
   try{
     const info=await API('/api/load',{path:p});
-    S.file=info;S.t=info.duration*0.5;S.set.region=null;S.set.color=null;S.motion=null;stopMotion();
+    S.file=info;S.t=info.duration*0.5;S.set.region=null;S.set.color=null;S.set.profile=null;S.set.profileName=null;S.zoom=1;S.cx=S.cy=0.5;S.wide=0;EUI.setAuto(null);S.motion=null;stopMotion();
     $('empty').style.display='none';$('viewport').style.display='';$('status').style.display='';
     $('fileinfo').innerHTML='';
     const n=document.createElement('span');n.className='fname';n.textContent=info.name;n.title=info.path;$('fileinfo').appendChild(n);
     [info.w+'×'+info.h,(Math.round(info.fps*100)/100)+' к/с',fmtDur(info.duration),info.size_mb>=1024?(info.size_mb/1024).toFixed(1)+' ГБ':info.size_mb+' МБ'].forEach(t=>{const c=document.createElement('span');c.className='chip';c.textContent=t;$('fileinfo').appendChild(c)});
     $('tdur').textContent=tc(info.duration);
     $('done').classList.remove('on');
-    syncUI();updateTrack();updateOut();await preview();
+    S.imgA=S.imgB=null;syncUI();updateTrack();updateOut();layout();await analyze();await preview();
   }catch(e){showErr(e.message);busy(false)}
 }
 window.Jilo={loadPath};
@@ -439,18 +476,18 @@ async function preview(){
   stopMotion();
   const my=++S.seq;busy(true,'Считаю кадр…');
   try{
-    const r=await API('/api/preview',{t:S.t,settings:S.set,width:1600});
+    const r=await API('/api/preview',{t:S.t,settings:S.set,width:S.zoom>1?3840:1600,noise:S.view==='noise'});
     if(my!==S.seq)return;
-    const [a,b]=await Promise.all([loadImg(r.before),loadImg(r.after)]);
+    const [a,b]=await Promise.all([loadImg(r.before),loadImg(S.view==='noise'&&r.noise?r.noise:r.after)]);
     if(my!==S.seq)return;
-    S.imgA=a;S.imgB=b;S.t=r.t;layout();drawFrames(a,b);setStatus(r.stats);updateTrack();
+    S.imgA=a;S.imgB=b;S.t=r.t;S.wide=a.width;layout();drawFrames(a,b);setStatus(r.stats,r.enhanced);updateTrack();
   }catch(e){if(my===S.seq)showErr(e.message)}
   if(my===S.seq)busy(false);
 }
-function setStatus(st){
+function setStatus(st,enh){
   const el=$('status');el.className='status';
   let t;
-  if(!S.set.bands&&!S.set.flicker){el.classList.add('off');t='Все фильтры выключены'}
+  if(!S.set.bands&&!S.set.flicker){if(!enh)el.classList.add('off');t=enh?'Чищу: <b>'+[S.set.denoise&&'шум',S.set.compress>0&&'сжатие',S.set.sharpen>0.005&&'резкость',S.set.neural>0&&'нейросеть',S.set.dust&&'точки'].filter(Boolean).join(', ')+'</b>':'Все фильтры выключены'}
   else if(S.set.bands&&st.active){t='Экран найден · <b>'+Math.round(st.frac*100)+'%</b> '+(S.set.region?'области':'кадра')+' · подъём полос до <b>×'+st.gain_max.toFixed(2)+'</b>'}
   else if(S.set.bands&&st.frac<0.12){el.classList.add('warn');t='Экран не найден в этом кадре. Если фон экрана не синий — возьмите его цвет <b>пипеткой</b>'}
   else if(S.set.bands){el.classList.add('warn');t='Экран найден, полос в этом кадре почти нет'}
@@ -467,12 +504,13 @@ function layout(){
   const maxW=(st.width-36-(side?10:0))/(side?2:1),maxH=st.height-36;
   let w=maxW,h=w/ar;if(h>maxH){h=maxH;w=h*ar}
   w=Math.floor(w);h=Math.floor(h);
-  vp.className='viewport'+(S.view==='wipe'?' wipe':'')+(S.tool?' cursor-pick':'');
+  vp.className='viewport'+(S.view==='wipe'?' wipe':'')+(S.tool?' cursor-pick':'')+(S.zoom>1?' zoomed':'');
   [$('cvA'),$('cvB')].forEach(c=>{c.style.width=w+'px';c.style.height=h+'px';const dpr=window.devicePixelRatio||1;if(c.width!==Math.round(w*dpr)){c.width=Math.round(w*dpr);c.height=Math.round(h*dpr)}});
-  $('cvA').style.display=(S.view==='b')?'none':'';
+  const solo=S.view==='b'||S.view==='noise';
+  $('cvA').style.display=solo?'none':'';
   $('cvB').style.display=(S.view==='a')?'none':'';
   $('handle').style.display=S.view==='wipe'?'':'none';
-  $('lblA').style.display=(S.view==='b')?'none':'';
+  $('lblA').style.display=solo?'none':'';$('lblB').lastChild.textContent=S.view==='noise'?' ЧТО УБРАНО':' ПОСЛЕ';
   $('lblB').style.display=(S.view==='a')?'none':'';
   if(S.view==='side'){$('lblB').style.right='10px';$('lblA').style.left='10px'}
   applyWipe();drawRegion();
@@ -480,8 +518,9 @@ function layout(){
 }
 function drawFrames(a,b){
   const ca=$('cvA'),cb=$('cvB');
-  if(a)ca.getContext('2d').drawImage(a,0,0,ca.width,ca.height);
-  if(b)cb.getContext('2d').drawImage(b,0,0,cb.width,cb.height);
+  const v=vis(),dr=(c,i)=>{const g=c.getContext('2d');g.imageSmoothingEnabled=S.zoom<4;g.imageSmoothingQuality='high';g.drawImage(i,v.x*i.width,v.y*i.height,v.d*i.width,v.d*i.height,0,0,c.width,c.height)};
+  if(a)dr(ca,a);
+  if(b)dr(cb,b);
 }
 function applyWipe(){
   const cb=$('cvB');
@@ -500,32 +539,37 @@ window.addEventListener('resize',layout);
 /* пипетка и область */
 function canvasPos(e){
   const targets=[$('cvA'),$('cvB')].filter(c=>c.style.display!=='none');
-  for(const c of targets){const r=c.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)return{x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height,c,r}}
+  for(const c of targets){const r=c.getBoundingClientRect();if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom){const v=vis(),px=(e.clientX-r.left)/r.width,py=(e.clientY-r.top)/r.height;return{x:v.x+px*v.d,y:v.y+py*v.d,px,py,c,r}}}
   return null;
 }
-let regDrag=null;
+let regDrag=null,pan=null;
+$('viewport').addEventListener('mousedown',e=>{if(S.tool||S.zoom===1||!S.file)return;const r=$('cvB').getBoundingClientRect(),q=S.view==='a'?$('cvA').getBoundingClientRect():r;pan={x:e.clientX,y:e.clientY,cx:S.cx,cy:S.cy,w:q.width,h:q.height};e.preventDefault()});
+window.addEventListener('mousemove',e=>{if(!pan)return;const d=1/S.zoom,cl=v=>Math.min(1-d/2,Math.max(d/2,v));S.cx=cl(pan.cx-(e.clientX-pan.x)/pan.w*d);S.cy=cl(pan.cy-(e.clientY-pan.y)/pan.h*d);drawRegion();if(S.imgA)drawFrames(S.motionCurA||S.imgA,S.motionCurB||S.imgB)});
+window.addEventListener('mouseup',()=>{pan=null});
+$('viewport').addEventListener('wheel',e=>{if(!S.file)return;e.preventDefault();const t=Date.now();if(t-(S.wh||0)<180)return;S.wh=t;const p=canvasPos(e);const z=e.deltaY<0?Math.min(4,S.zoom*2):Math.max(1,S.zoom/2);if(z===S.zoom)return;if(p&&S.zoom===1){S.cx=p.x;S.cy=p.y}setZoom(z)},{passive:false});
 $('viewport').addEventListener('mousedown',async e=>{
   if(!S.tool||!S.file)return;
   const p=canvasPos(e);if(!p)return;e.preventDefault();
   if(S.tool==='pick'){
     try{const r=await API('/api/sample',{x:p.x,y:p.y});S.set.color=r.hsv;S.set.colorHex=r.hex;S.tool=null;showPick(p);changed(false);toast('Цвет экрана: '+r.hex)}catch(err){showErr(err.message)}
-  }else if(S.tool==='region'){regDrag={x0:p.x,y0:p.y,c:p.c};S.set.region=[p.x,p.y,p.x,p.y];drawRegion()}
+  }else{regDrag={x0:p.x,y0:p.y,c:p.c,kind:S.tool};S.rect=[p.x,p.y,p.x,p.y];drawRegion()}
 });
-window.addEventListener('mousemove',e=>{if(!regDrag)return;const r=regDrag.c.getBoundingClientRect();const x=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));S.set.region=[regDrag.x0,regDrag.y0,x,y];drawRegion()});
-window.addEventListener('mouseup',()=>{if(!regDrag)return;regDrag=null;const g=S.set.region;const x0=Math.min(g[0],g[2]),x1=Math.max(g[0],g[2]),y0=Math.min(g[1],g[3]),y1=Math.max(g[1],g[3]);
+window.addEventListener('mousemove',e=>{if(!regDrag)return;const r=regDrag.c.getBoundingClientRect();const x=Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y=Math.min(1,Math.max(0,(e.clientY-r.top)/r.height));const v=vis();S.rect=[regDrag.x0,regDrag.y0,v.x+x*v.d,v.y+y*v.d];drawRegion()});
+window.addEventListener('mouseup',()=>{if(!regDrag)return;const kind=regDrag.kind,g=S.rect;regDrag=null;S.rect=null;const x0=Math.min(g[0],g[2]),x1=Math.max(g[0],g[2]),y0=Math.min(g[1],g[3]),y1=Math.max(g[1],g[3]);
+  if(kind==='noise'){S.tool=null;syncUI();layout();if(x1-x0<0.01||y1-y0<0.01){EUI.stopPick();return}busy(true,'Снимаю профиль шума…');EUI.region(S.t,[x0,y0,x1,y1]).then(()=>busy(false));return}
   if(x1-x0<0.03||y1-y0<0.03){S.set.region=null}else S.set.region=[x0,y0,x1,y1];S.tool=null;changed(false)});
 function drawRegion(){
   document.querySelectorAll('.region').forEach(n=>n.remove());
-  const g=S.set.region;if(!g||!S.file)return;
+  const g=S.rect||(S.set.bands?S.set.region:null);if(!g||!S.file)return;const V=vis(),noise=S.rect&&regDrag&&regDrag.kind==='noise';
   const vp=$('viewport'),vr=vp.getBoundingClientRect();
   [$('cvA'),$('cvB')].forEach((c,i)=>{
     if(c.style.display==='none')return;if(S.view==='wipe'&&i===1)return;
-    const r=c.getBoundingClientRect();const x0=Math.min(g[0],g[2]),x1=Math.max(g[0],g[2]),y0=Math.min(g[1],g[3]),y1=Math.max(g[1],g[3]);
+    const r=c.getBoundingClientRect();const cl=v=>Math.min(1,Math.max(0,v)),fx=v=>cl((v-V.x)/V.d),fy=v=>cl((v-V.y)/V.d);const x0=fx(Math.min(g[0],g[2])),x1=fx(Math.max(g[0],g[2])),y0=fy(Math.min(g[1],g[3])),y1=fy(Math.max(g[1],g[3]));if(x1<=x0||y1<=y0)return;
     const d=document.createElement('div');d.className='region';
     d.style.left=(r.left-vr.left+x0*r.width)+'px';d.style.top=(r.top-vr.top+y0*r.height)+'px';d.style.width=((x1-x0)*r.width)+'px';d.style.height=((y1-y0)*r.height)+'px';
-    d.innerHTML='<span>Экран</span>';vp.appendChild(d)});
+    d.innerHTML='<span>'+(noise?'Ровный участок':'Экран')+'</span>';vp.appendChild(d)});
 }
-function showPick(p){const vp=$('viewport'),vr=vp.getBoundingClientRect();const d=document.createElement('div');d.className='pick';d.style.left=(p.r.left-vr.left+p.x*p.r.width)+'px';d.style.top=(p.r.top-vr.top+p.y*p.r.height)+'px';vp.appendChild(d);setTimeout(()=>d.remove(),1600)}
+function showPick(p){const vp=$('viewport'),vr=vp.getBoundingClientRect();const d=document.createElement('div');d.className='pick';d.style.left=(p.r.left-vr.left+p.px*p.r.width)+'px';d.style.top=(p.r.top-vr.top+p.py*p.r.height)+'px';vp.appendChild(d);setTimeout(()=>d.remove(),1600)}
 
 /* ---------- таймлайн */
 function updateTrack(){
@@ -542,12 +586,12 @@ function step(sec){if(!S.file)return;S.t=Math.min(S.file.duration-1/S.file.fps,M
 $('bBack').onclick=()=>step(-1/S.file.fps);$('bFwd').onclick=()=>step(1/S.file.fps);
 $('bBackS').onclick=()=>step(-1);$('bFwdS').onclick=()=>step(1);
 document.addEventListener('keydown',e=>{
-  if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+  if(e.target.tagName==='SELECT'||(e.target.tagName==='INPUT'&&e.target.type!=='range'))return;
   if(!S.file)return;
   if(e.key==='ArrowLeft'){e.preventDefault();step(e.shiftKey?-1:-1/S.file.fps)}
   else if(e.key==='ArrowRight'){e.preventDefault();step(e.shiftKey?1:1/S.file.fps)}
   else if(e.key===' '){e.preventDefault();$('btnMotion').click()}
-  else if(e.key==='Escape'){S.tool=null;syncUI()}
+  else if(e.key==='Escape'){S.tool=null;EUI.stopPick();syncUI();layout()}
 });
 
 /* ---------- просмотр в движении */
@@ -610,6 +654,31 @@ $('btnReveal').onclick=()=>API('/api/reveal',{path:S.lastOut});
 function showErr(m){$('err').textContent=m;$('err').classList.add('on')}
 function hideErr(){$('err').classList.remove('on')}
 
+/* ---------- обновления и панель Premiere */
+$('btnMenu').onclick=e=>{e.stopPropagation();$('pop').classList.toggle('on');if($('pop').classList.contains('on')){pollUpd();GET('/api/panel').then(showPanel)}};
+$('pop').onclick=e=>e.stopPropagation();document.addEventListener('click',()=>$('pop').classList.remove('on'));
+let updT=null;
+function showUpd(u){
+  const T={idle:'Обновления ещё не проверялись',checking:'Проверяю…',latest:'У вас последняя версия',downloading:'Скачиваю '+u.latest+': '+Math.round((u.progress||0)*100)+'%',available:'Есть версия '+u.latest,ready:'Версия '+u.latest+' скачана'+(u.auto?'. Поставится сама, когда закроете uRub.':''),manual:'Есть версия '+u.latest+'. '+(u.error||''),installing:'Обновляю…',error:u.error};
+  $('updState').textContent=T[u.state]||'';$('autoUpd').checked=u.auto;
+  const go=u.state==='ready'?'Обновить и перезапустить':u.state==='available'?'Скачать':'';
+  $('upd').classList.toggle('on',!!go);$('updText').textContent='uRub '+u.latest;$('updGo').textContent=go;$('updGo').dataset.s=u.state;
+  clearTimeout(updT);updT=setTimeout(pollUpd,u.state==='downloading'||u.state==='checking'?800:30000);
+}
+function pollUpd(){GET('/api/update').then(showUpd).catch(()=>{})}
+$('updCheck').onclick=()=>API('/api/update_check',{}).then(showUpd).catch(e=>toast(e.message));
+$('autoUpd').onchange=e=>API('/api/prefs',{auto_update:e.target.checked}).then(pollUpd);
+$('updGo').onclick=()=>{if($('updGo').dataset.s==='available')return API('/api/update_check',{download:true}).then(showUpd);
+  API('/api/update_install').then(()=>{$('updGo').disabled=true;toast('uRub закроется, обновится и откроется снова',9000)}).catch(e=>toast(e.message,4000))};
+function showPanel(p){
+  $('panelText').textContent=p.installed?'Установлена. Premiere Pro → Окно → Расширения → uRub. Если Premiere был открыт, перезапустите его.':'Чистить клипы прямо на таймлайне, не выходя из Premiere.';
+  $('panelBtn').textContent=p.installed?'Установить заново':'Установить панель';
+}
+$('panelBtn').onclick=()=>API('/api/panel_install',{}).then(p=>{showPanel(p);toast('Панель установлена. Перезапустите Premiere Pro.',4500)}).catch(e=>toast(e.message,5000));
+
+GET('/api/defaults').then(d=>{const u=d.prefs.ui||{};['ceiling','smooth','strength'].forEach(k=>{if(k in u)S.set[k]=u[k]});if(u.fmt)S.fmt=u.fmt;if(u.preset)S.preset=u.preset;
+  $('ver').textContent=d.version;EUI.setProfiles(d.profiles);EUI.setNeural(d.neural);syncUI()});
+setTimeout(pollUpd,7000);
 syncUI();
 })();
 </script>

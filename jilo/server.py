@@ -15,19 +15,13 @@ from urllib.parse import urlparse, parse_qs, unquote
 import cv2
 import numpy as np
 
-from . import core
+from . import core, enhance, neural, panel, paths
+from .updater import UPDATER
 
-VERSION = "1.1.0"
-
-
-def resource_dir():
-    base = getattr(sys, "_MEIPASS", None)
-    if base:
-        return os.path.join(base, "jilo")
-    return os.path.dirname(os.path.abspath(__file__))
+VERSION = paths.VERSION
 
 
-UI_DIR = os.path.join(resource_dir(), "ui")
+UI_DIR = os.path.join(paths.resource_dir(), "ui")
 MIME = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "application/javascript; charset=utf-8",
         ".png": "image/png", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".woff2": "font/woff2", ".otf": "font/otf", ".ttf": "font/ttf"}
 
@@ -77,6 +71,8 @@ class State:
         self.cache = {}            # (s0, count) -> frames
         self.analysis = {}         # ключ анализа -> подготовленные кадры
         self.last_orig = None      # последний исходный кадр превью (для пипетки)
+        self.profile = None        # профиль шума, снятый автоматически
+        self.auto = {}             # кусок видео -> результат автоподбора
         self.motion = {"state": "idle"}
         self.motion_frames = ([], [])
         self.export = {"state": "idle"}
@@ -95,49 +91,102 @@ class State:
             self.cache = {}
             self.analysis = {}
             self.last_orig = None
+            self.profile = None
+            self.auto = {}
             self.motion = {"state": "idle"}
             self.motion_frames = ([], [])
         return {"path": path, "name": os.path.basename(path), "dir": os.path.dirname(path),
                 "size_mb": round(os.path.getsize(path) / 1048576, 1), **info}
 
+    def need(self):
+        if not self.path:
+            raise ValueError("Сначала откройте видео")
+
     def _frames(self, s0, count):
         key = (s0, count)
         fr = self.cache.get(key)
         if fr is None:
-            W, H, fps = self.info["w"], self.info["h"], self.info["fps"]
-            fr = core.read_frames(self.path, s0 / fps, count, W, H)
+            fr = core.read_frames(self.path, s0, count, self.info)
             if len(self.cache) > 2:
                 self.cache.pop(next(iter(self.cache)))
             self.cache[key] = fr
         return fr
 
-    # --------------------------------------------------- превью кадра
-    def preview(self, t, settings, width=1600):
-        if not self.path:
-            raise ValueError("Сначала откройте видео")
-        fps = self.info["fps"]
-        total = max(self.info["frames"], 1)
-        fi = int(round(float(t) * fps))
-        fi = min(max(fi, 0), total - 1)
-        s0 = max(0, fi - 2 * core.WIN)
-        count = fi - s0 + core.WIN + 1
-        st_ = core.settings_from(settings)
-        akey = (s0, count, json.dumps(st_["color"]), json.dumps(st_["region"]), st_["direction"], st_["bands"])
+    def frame_no(self, t):
+        return min(max(int(float(t) * self.info["fps"] + 0.5), 0), max(self.info["frames"], 1) - 1)
+
+    # --------------------------------------------------- автоподбор и профиль шума
+    def analyze(self, t0=None, t1=None):
+        self.need()
+        lo = 0 if t0 is None else self.frame_no(t0)
+        hi = None if t1 is None else self.frame_no(t1)
         with self.lock:
+            if (lo, hi) not in self.auto:
+                self.auto[(lo, hi)] = core.analyze(self.path, self.info, lo, hi)
+            r = self.auto[(lo, hi)]
+            self.profile = r["profile"]
+        return r
+
+    def measure(self, t, region):
+        """Профиль по выделенному ровному участку текущего кадра и соседних."""
+        self.need()
+        region = core.settings_from({"noise_region": region})["noise_region"]
+        if not region:
+            raise ValueError("Участок слишком маленький")
+        fi = self.frame_no(t)
+        with self.lock:
+            fr = self._frames(max(0, fi - 1), 3)
+            if not fr:
+                raise ValueError("Не удалось прочитать кадр")
+            p = enhance.measure_profile(fr, region)
+        if self.profile and self.profile["level"] > 0.5:      # как шум зависит от яркости — из автоматического профиля
+            q = np.interp(p["mean"], enhance.CURVE_X, self.profile["curve"])
+            p["curve"] = [round(float(c / q), 3) for c in self.profile["curve"]]
+        p["noise"] = enhance.noise_label(p["level"])
+        return p
+
+    def _profile(self, s):
+        if (s["denoise"] or s["compress"] > 0 or s["dust"]) and not s["profile"] and self.profile is None:
+            self.profile = enhance.measure_profile(core.sample_frames(self.path, self.info, 5))
+        return s["profile"] or self.profile
+
+    # --------------------------------------------------- превью кадра
+    def preview(self, t, settings, width=1600, noise=False):
+        self.need()
+        fps = self.info["fps"]
+        fi = self.frame_no(t)
+        st_ = core.settings_from(settings)
+        with self.lock:
+            chain = core.Chain(st_, self._profile(st_))
+            R = chain.e.delay if chain.e else 0
+            wide = 2 * core.WIN if chain.p else 0
+            s0 = max(0, fi - R - wide)
+            count = fi - s0 + R + (core.WIN if chain.p else 0) + 1
             frames = self._frames(s0, count)
             if not frames:
                 raise ValueError("Не удалось прочитать кадр")
             want = min(fi - s0, len(frames) - 1)
-            proc = core.Processor(st_)
-            prepared = self.analysis.get(akey)
-            if prepared is None:
-                prepared = proc.analyze_list(frames)
-                self.analysis = {akey: prepared}      # храним только последний анализ
-            _, a, b, st = proc.render_index(prepared, want)
-        with self.lock:
+            a = b = frames[want]
+            st = {"active": False, "frac": 0.0, "gain_max": 1.0, "flicker": 1.0}
+            lo, hi = max(0, want - R), min(len(frames), want + R + 1)
+            near = frames[lo:hi]
+            if chain.p:
+                akey = (s0, count, json.dumps([st_["color"], st_["region"], st_["direction"], st_["bands"]]))
+                prepared = self.analysis.get(akey)
+                if prepared is None:
+                    prepared = chain.p.analyze_list(frames)
+                    self.analysis = {akey: prepared}      # храним только последний анализ
+                done = [chain.p.render_index(prepared, k) for k in range(lo, hi)]
+                near = [d[2] for d in done]
+                b, st = near[want - lo], done[want - lo][3]
+            if chain.e:
+                b = chain.e.one(near, want - lo)
             self.last_orig = a
-        return {"t": (s0 + want) / fps, "frame": s0 + want, "before": _data_url(a, width), "after": _data_url(b, width),
-                "stats": st}
+        r = {"t": (s0 + want) / fps, "frame": s0 + want, "before": _data_url(a, width), "after": _data_url(b, width),
+             "stats": st, "enhanced": chain.e is not None}
+        if noise:      # «Шум»: что именно убрано, усилено в 5 раз
+            r["noise"] = _data_url(cv2.addWeighted(a, 5, b, -5, 128), width)
+        return r
 
     def sample(self, x, y):
         if self.last_orig is None:
@@ -146,67 +195,80 @@ class State:
 
     # --------------------------------------------------- просмотр в движении
     def motion_start(self, t, seconds, settings):
-        if not self.path:
-            raise ValueError("Сначала откройте видео")
+        self.need()
         if self.motion.get("state") == "running":
             self.cancel_motion = True
-            time.sleep(0.2)
+            for _ in range(100):
+                if self.motion.get("state") != "running":
+                    break
+                time.sleep(0.05)
         self.cancel_motion = False
-        fps = self.info["fps"]
-        n = int(round(float(seconds) * fps))
-        fi = int(round(float(t) * fps))
-        s0 = max(0, fi - core.WIN)
-        self.motion = {"state": "running", "done": 0, "total": n, "fps": fps, "t": fi / fps}
+        n = int(round(float(seconds) * self.info["fps"]))
+        fi = self.frame_no(t)
+        self.motion = {"state": "running", "done": 0, "total": n, "fps": self.info["fps"], "t": fi / self.info["fps"]}
         self.motion_frames = ([], [])
-        threading.Thread(target=self._motion_job, args=(s0, fi, n, settings), daemon=True).start()
+        threading.Thread(target=self._motion_job, args=(self.path, dict(self.info), fi, n, settings), daemon=True).start()
         return self.motion
 
-    def _motion_job(self, s0, fi, n, settings):
+    def _motion_job(self, path, info, fi, n, settings):
+        dec = None
         try:
-            W, H = self.info["w"], self.info["h"]
-            frames = core.read_frames(self.path, s0 / self.info["fps"], (fi - s0) + n + core.WIN, W, H)
-            p = core.Processor(settings)
+            s = core.settings_from(settings)
+            with self.lock:
+                p = core.Chain(s, self._profile(s))
+            s0 = max(0, fi - p.lead)
+            dec = core.open_decoder(path, info, s0, (fi - s0) + n + p.lead)
             A, B = [], []
 
             def take(items):
                 for i, a, b, _ in items:
-                    k = s0 + i
-                    if fi <= k < fi + n:
+                    if fi <= s0 + i < fi + n:
                         A.append(_jpeg(a, 1280, 84)); B.append(_jpeg(b, 1280, 84))
                         self.motion["done"] = len(A)
-            for f in frames:
+            for f in core.iter_frames(dec, info):
                 if self.cancel_motion:
                     self.motion = {"state": "idle"}
                     return
                 take(p.push(f))
             take(p.flush())
             self.motion_frames = (A, B)
-            self.motion = {"state": "done", "done": len(A), "total": len(A), "fps": self.info["fps"], "n": len(A)}
+            self.motion = {"state": "done", "done": len(A), "total": len(A), "fps": info["fps"], "n": len(A)}
         except Exception as e:
             traceback.print_exc()
             self.motion = {"state": "error", "error": str(e)}
+        finally:
+            if dec:
+                dec.kill()
 
     # --------------------------------------------------- экспорт
-    def export_start(self, settings, fmt="mp4", out=None):
-        if not self.path:
+    def export_start(self, settings, fmt="mp4", out=None, clip=None, path=None):
+        """Весь файл или клип таймлайна Premiere (clip). path — если файл не тот, что открыт."""
+        path = path or self.path
+        if not path:
             raise ValueError("Сначала откройте видео")
-        if self.export.get("state") == "running":
-            raise ValueError("Обработка уже идёт")
-        out = out or core.output_name(self.path, settings, fmt)
-        self.cancel_export = False
-        self.export = {"state": "running", "done": 0, "total": self.info["frames"], "speed": 0, "eta": None,
-                       "out": out, "started": time.time()}
-        threading.Thread(target=self._export_job, args=(dict(settings), fmt, out), daemon=True).start()
+        if not os.path.isfile(path):
+            raise ValueError("Файл не найден: " + path)
+        with self.lock:
+            if self.export.get("state") == "running":
+                raise ValueError("Обработка уже идёт")
+            out = out or core.output_name(path, settings, fmt)
+            if os.path.exists(out) and os.path.samefile(out, path):
+                raise ValueError("Нельзя записать результат поверх исходника")
+            self.cancel_export = False
+            self.export = {"state": "running", "done": 0, "total": self.info["frames"] if self.info and path == self.path else 0,
+                           "speed": 0, "eta": None, "out": out, "started": time.time()}
+        prof = self.profile if path == self.path else None
+        threading.Thread(target=self._export_job, args=(path, dict(settings or {}), fmt, out, clip, prof), daemon=True).start()
         return self.export
 
-    def _export_job(self, settings, fmt, out):
+    def _export_job(self, path, settings, fmt, out, clip, prof):
         def prog(done, total, speed):
             eta = (total - done) / speed if speed > 0 and total else None
             self.export.update({"done": done, "total": total, "speed": round(speed, 1), "eta": eta})
         try:
-            r = core.process_file(self.path, out, settings, fmt=fmt, progress=prog, cancel=lambda: self.cancel_export)
+            r = core.process_file(path, out, settings, fmt=fmt, clip=clip, progress=prog, cancel=lambda: self.cancel_export, profile=prof)
             if r.get("ok"):
-                self.export.update({"state": "done", "out": r["out"], "seconds": r["seconds"]})
+                self.export.update({"state": "done", "out": r["out"], "seconds": r["seconds"], "frames": r["frames"]})
             elif r.get("cancelled"):
                 self.export = {"state": "cancelled"}
             else:
@@ -214,6 +276,32 @@ class State:
         except Exception as e:
             traceback.print_exc()
             self.export = {"state": "error", "error": str(e)}
+
+
+def neural_status():
+    n = neural._net
+    return {"available": neural.available(), "device": n.device if n else None}
+
+
+ON_QUIT = []          # app.py кладёт сюда закрытие окна — нужно для установки обновления
+
+
+def install_update(relaunch=True):
+    if STATE.export.get("state") == "running":
+        raise ValueError("Идёт обработка видео. Обновление поставится после неё.")
+    UPDATER.install(relaunch)
+
+    def bye():
+        time.sleep(0.6)
+        for f in ON_QUIT:
+            try:
+                f()
+            except Exception:
+                pass
+        time.sleep(1.5)
+        os._exit(0)
+    threading.Thread(target=bye, daemon=True).start()
+    return {"ok": True}
 
 
 STATE = State()
@@ -241,8 +329,17 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         return json.loads(self.rfile.read(n).decode("utf-8") or "{}") if n else {}
 
+    def _allowed(self):
+        """Сервер только для своего окна и панели Premiere: чужие сайты в браузере не пускаем."""
+        port = self.server.server_address[1]
+        own = {"127.0.0.1:%d" % port, "localhost:%d" % port}
+        origin = self.headers.get("Origin")
+        return self.headers.get("Host") in own and (origin is None or origin in {"http://" + h for h in own})
+
     def do_GET(self):
         u = urlparse(self.path)
+        if not self._allowed():
+            return self._send(403, {"error": "нет доступа"})
         q = parse_qs(u.query)
         try:
             if u.path in ("/", "/index.html"):
@@ -251,7 +348,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._static(unquote(u.path[4:]))
             if u.path == "/api/defaults":
                 return self._send(200, {"defaults": core.DEFAULTS, "presets": core.PRESETS, "version": VERSION,
-                                        "platform": sys.platform})
+                                        "platform": sys.platform, "neural": neural_status(),
+                                        "prefs": paths.read_json("prefs.json", {}), "profiles": paths.read_json("profiles.json", {})})
+            if u.path == "/api/update":
+                return self._send(200, UPDATER.status())
+            if u.path == "/api/panel":
+                return self._send(200, panel.status())
             if u.path == "/api/motion_status":
                 return self._send(200, STATE.motion)
             if u.path == "/api/motion_frame":
@@ -270,12 +372,45 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urlparse(self.path)
+        if not self._allowed():
+            return self._send(403, {"error": "нет доступа"})
         try:
             d = self._json()
             if u.path == "/api/load":
                 return self._send(200, STATE.load(d.get("path", "")))
             if u.path == "/api/preview":
-                return self._send(200, STATE.preview(d.get("t", 0), d.get("settings"), int(d.get("width", 1600))))
+                return self._send(200, STATE.preview(d.get("t", 0), d.get("settings"), int(d.get("width", 1600)), bool(d.get("noise"))))
+            if u.path == "/api/analyze":
+                return self._send(200, STATE.analyze(d.get("t0"), d.get("t1")))
+            if u.path == "/api/profile":
+                return self._send(200, STATE.measure(d.get("t", 0), d.get("region")))
+            if u.path == "/api/profiles":          # сохранённые профили камер
+                a = paths.read_json("profiles.json", {})
+                name = str(d.get("name") or "").strip()[:60]
+                if name and d.get("profile"):
+                    a[name] = d["profile"]
+                elif name:
+                    a.pop(name, None)
+                paths.write_json("profiles.json", a)
+                return self._send(200, a)
+            if u.path == "/api/prefs":
+                a = paths.read_json("prefs.json", {})
+                a.update({k: v for k, v in d.items() if isinstance(k, str)})
+                paths.write_json("prefs.json", a)
+                return self._send(200, {"ok": True})
+            if u.path == "/api/neural":            # включить нейросеть заранее и узнать, на чём она считает
+                return self._send(200, {"available": True, "device": neural.get().device})
+            if u.path == "/api/update_check":
+                UPDATER.start(d.get("download"))
+                return self._send(200, UPDATER.status())
+            if u.path == "/api/update_install":
+                return self._send(200, install_update())
+            if u.path == "/api/panel_install":
+                a = paths.read_json("prefs.json", {})
+                a["panel_removed"] = bool(d.get("remove"))
+                paths.write_json("prefs.json", a)
+                panel.remove() if d.get("remove") else panel.install()
+                return self._send(200, panel.status())
             if u.path == "/api/sample":
                 return self._send(200, STATE.sample(d.get("x", 0.5), d.get("y", 0.5)))
             if u.path == "/api/motion":
@@ -284,7 +419,7 @@ class Handler(BaseHTTPRequestHandler):
                 STATE.cancel_motion = True
                 return self._send(200, {"ok": True})
             if u.path == "/api/export":
-                return self._send(200, STATE.export_start(d.get("settings"), d.get("fmt", "mp4"), d.get("out")))
+                return self._send(200, STATE.export_start(d.get("settings"), d.get("fmt", "mp4"), d.get("out"), d.get("clip"), d.get("path")))
             if u.path == "/api/cancel":
                 STATE.cancel_export = True
                 return self._send(200, {"ok": True})

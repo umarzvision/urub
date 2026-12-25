@@ -2,7 +2,7 @@ name: Build uRub
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -20,11 +20,30 @@ jobs:
           pip install -r requirements.txt pyinstaller
       - name: Build exe
         run: pyinstaller --noconfirm jilo.spec
-      - name: Smoke test (engine)
-        run: python -c "import jilo.core, jilo.server; print('ok')"
+      - name: Tests (engine)
+        run: python tests/test_engine.py
+      - name: Smoke test (built program)
+        shell: bash
+        run: |
+          dist/uRub/urub-cli.exe --check
+          node tests/test_panel.js dist/uRub/urub-cli.exe
       - name: Installer
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\urub.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVer=$((Get-Content VERSION).Trim())" installer\urub.iss
+      - name: Install, update over itself, relaunch, uninstall
+        shell: pwsh
+        run: |
+          $s = (Get-ChildItem dist\uRub-Setup-*.exe).FullName; $app = "$env:LOCALAPPDATA\Programs\uRub"
+          Start-Process $s "/VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER" -Wait
+          & "$app\urub-cli.exe" --install-panel; if ($LASTEXITCODE) { exit 1 }
+          if (-not (Test-Path "$env:APPDATA\Adobe\CEP\extensions\com.umarz.urub\js\enhance-ui.js")) { throw "no panel" }
+          $p = Start-Process "$app\urub-cli.exe" "--serve" -PassThru -WindowStyle Hidden; Start-Sleep 3
+          Start-Process $s "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /RELAUNCH=1" -Wait
+          & "$app\urub-cli.exe" --check; if ($LASTEXITCODE) { exit 1 }
+          Start-Sleep 5; if (-not (Get-Process uRub -ErrorAction SilentlyContinue)) { throw "not relaunched" }
+          Stop-Process -Name uRub -Force
+          Start-Process "$app\unins000.exe" "/VERYSILENT" -Wait; Start-Sleep 3
+          if (Test-Path "$env:APPDATA\Adobe\CEP\extensions\com.umarz.urub") { throw "panel left" }
       - name: Portable zip
         run: Compress-Archive -Path dist\uRub -DestinationPath dist\uRub-Windows-portable.zip
       - uses: actions/upload-artifact@v4
@@ -55,10 +74,23 @@ jobs:
           pip install -r requirements.txt pyinstaller
       - name: Build app
         run: pyinstaller --noconfirm jilo.spec
+      - name: Tests (engine and built program)
+        run: |
+          python tests/test_engine.py
+          dist/uRub.app/Contents/MacOS/urub-cli --check
+          node tests/test_panel.js dist/uRub.app/Contents/MacOS/urub-cli
       - name: DMG
         run: |
           mkdir -p dmg && cp -R dist/uRub.app dmg/ && ln -s /Applications dmg/Applications
           hdiutil create -volname "uRub" -srcfolder dmg -ov -format UDZO "dist/uRub-macOS-${{ matrix.arch }}.dmg"
+      - name: Self-update test
+        run: |
+          mkdir -p "$HOME/t" && ditto dist/uRub.app "$HOME/t/uRub.app" && touch "$HOME/t/uRub.app/Contents/old-marker"
+          cp dist/uRub-macOS-*.dmg /tmp/u.dmg
+          python -c "import jilo.updater as u; open('/tmp/i.sh','w').write(u.MAC_SH)"
+          bash /tmp/i.sh 999999 /tmp/u.dmg "$HOME/t/uRub.app" 0
+          test ! -e "$HOME/t/uRub.app/Contents/old-marker" && test ! -e /tmp/u.dmg
+          "$HOME/t/uRub.app/Contents/MacOS/urub-cli" --version
       - uses: actions/upload-artifact@v4
         with:
           name: uRub-macOS-${{ matrix.arch }}
@@ -66,6 +98,7 @@ jobs:
 
   release:
     needs: [windows, macos]
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -85,7 +118,11 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           body: |
-            **uRub** (бывший Jilo) — убирает полосы и мерцание LED-экранов за спикером. Часть платформы uMarz.
+            - Чистка шума от нехватки света: профиль шума (сам или по ровному участку), фильтр по соседним кадрам, отдельная настройка мелкого, среднего и крупного зерна, яркости и цвета.
+            - Чистка видео с малым битрейтом: рябь у контуров, квадраты, ступеньки на градиентах. По желанию детали восстанавливает нейросеть на видеокарте.
+            - Панель uRub в Premiere Pro: чистит клип прямо на таймлайне или заменяет исходник во всём проекте.
+            - Автоподбор настроек, режим «Шум», увеличение, резкость, битые пиксели и пыль.
+            - Автообновление программы и панели.
 
             **Скачать:**
             - Windows — `uRub-Setup-${{ steps.ver.outputs.v }}.exe` (установщик; обновит стоящий Jilo) или `uRub-Windows-portable.zip` (без установки)

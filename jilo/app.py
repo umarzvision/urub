@@ -7,7 +7,8 @@ import threading
 import time
 import webbrowser
 
-from . import server
+from . import panel, server
+from .updater import UPDATER
 
 VIDEO_TYPES = ("Видео (*.mp4;*.mov;*.mxf;*.avi;*.mkv;*.m4v;*.mts;*.m2ts;*.MP4;*.MOV;*.MXF)", "Все файлы (*.*)")
 
@@ -77,6 +78,9 @@ def _bind_drop(window):
 def main():
     port = int(os.environ.get("JILO_PORT", "0") or 0) or None
     httpd, url = server.start(port)
+    threading.Thread(target=panel.refresh, daemon=True).start()
+    if UPDATER.auto():
+        threading.Timer(4, UPDATER.start).start()
     if "--browser" in sys.argv:
         return _browser_mode(url)
     try:
@@ -94,6 +98,7 @@ def main():
         window = webview.create_window("uRub", url, js_api=api, width=max(w, 960), height=max(h, 620),
                                        min_size=(960, 620), background_color="#0d0d10")
         api._window = window
+        server.ON_QUIT.append(window.destroy)
         webview.start(_bind_drop, window)
     except Exception as e:
         print("Окно не открылось (%s), открываю в браузере" % e)
@@ -106,6 +111,12 @@ def main():
                 if server.STATE.export.get("state") != "running":
                     break
                 time.sleep(0.1)
+        # обновление уже скачано — ставим при закрытии, чтобы не отвлекать от работы
+        if UPDATER.state["state"] == "ready" and UPDATER.auto():
+            try:
+                UPDATER.install(relaunch=False)
+            except Exception:
+                pass
         try:
             httpd.shutdown()
         except Exception:

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>uRub</title>
+<style>
+:root{--bg:#0d0d10;--panel:#16161a;--panel2:#1c1c21;--panel3:#232329;--line:#26262d;--line2:#33333c;--text:#ececef;--mute:#8b8b95;--mute2:#5f5f69;
+  --acc:#F25C19;--acc2:#ff7a3d;--yel:#FED800;--ok:#4cd08a;--err:#ff5a52;
+  --font:"SF Pro Display","SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI",Inter,system-ui,sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:12.5px/1.45 var(--font);-webkit-font-smoothing:antialiased;user-select:none}
+button,select,input{font-family:inherit;color:inherit}
+.wrap{padding:12px 12px 20px;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;max-width:560px;margin:0 auto}
+.hide{display:none!important}
+.top{display:flex;align-items:center;gap:10px}
+.top svg{width:34px;height:34px;flex:none}
+.brand b{display:block;font-size:19px;font-weight:700;letter-spacing:-.4px;line-height:1.1}.brand b i{font-style:normal;color:#FFB800}
+.brand span{color:var(--mute);font-size:11px}
+.chip{color:var(--mute);border:1px solid var(--line);border-radius:999px;padding:3px 9px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%;margin-left:auto}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+#enh{display:grid;gap:10px}
+.card.dim .body{opacity:.4}.card.dim .body{display:none}.card.dim .ch{margin-bottom:0}
+.ch{display:flex;align-items:center;gap:9px;margin-bottom:10px}.ch h3{margin:0;font-size:13.5px;font-weight:700;flex:1}
+.ch .n{width:22px;height:22px;border-radius:7px;background:var(--panel3);display:flex;align-items:center;justify-content:center;color:var(--acc);flex:none}.ch .n svg{width:13px;height:13px}
+.hint{color:var(--mute);font-size:11.5px;line-height:1.45;margin:6px 0 0}
+.row{margin-top:11px}.rl{display:flex;justify-content:space-between;margin-bottom:4px}.rl label{font-weight:600}.rl .v{color:var(--yel);font-weight:600;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;margin:0;display:block}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(90deg,var(--acc) 0,var(--acc) var(--p,50%),var(--panel3) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;margin-top:-6px;box-shadow:0 0 0 3px rgba(242,92,25,.25)}
+.sw{position:relative;width:36px;height:20px;flex:none}.sw input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}
+.sw span{position:absolute;inset:0;border-radius:999px;background:var(--panel3);border:1px solid var(--line2);transition:.18s}
+.sw span::after{content:"";position:absolute;width:14px;height:14px;left:2px;top:2px;border-radius:50%;background:#8b8b95;transition:.18s}
+.sw input:checked+span{background:var(--yel);border-color:var(--yel)}.sw input:checked+span::after{left:18px;background:#111}.sw input:focus-visible+span{box-shadow:0 0 0 2px var(--acc)}
+.seg{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:2px;gap:2px}.seg.full{display:flex}
+.seg button{flex:1;min-height:26px;padding:2px 9px;border:0;border-radius:6px;background:transparent;color:var(--mute);cursor:pointer;white-space:nowrap}
+.seg button:hover{color:var(--text)}.seg button.on{background:var(--panel3);color:var(--text);box-shadow:0 0 0 1px var(--line2) inset}
+.kv{display:flex;align-items:center;gap:8px;margin-top:10px}.kv .k{flex:1;min-width:0;color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis}
+select,input[type=text]{flex:1;min-width:0;height:28px;background:var(--bg);border:1px solid var(--line2);border-radius:7px;padding:0 8px;font-size:12px;user-select:text}
+.btn{height:30px;padding:0 12px;border-radius:8px;border:1px solid var(--line2);background:var(--panel2);cursor:pointer;font-size:12px;white-space:nowrap}
+.btn:hover{background:var(--panel3)}.btn.small{height:28px;padding:0 10px}.btn.ghost{background:transparent;border-color:transparent;color:var(--mute)}.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn:disabled{opacity:.4;cursor:default}
+details.more{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}details.more summary{cursor:pointer;font-weight:600;outline:none}
+.go{width:100%;background:var(--acc);border:0;color:#fff;border-radius:12px;min-height:44px;font-size:14.5px;font-weight:700;cursor:pointer}.go:hover{background:var(--acc2)}.go:disabled{opacity:.4;cursor:default}
+.cname{font-size:14px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.warn{color:var(--yel)}.err{color:#ffb3ae}
+/* превью */
+.pv{padding:8px}
+.pvbox{position:relative;width:100%;background:#000;border-radius:7px;overflow:hidden;aspect-ratio:16/9;cursor:grab}
+.pvbox.pick{cursor:crosshair}
+.pvbox img{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;max-width:none}
+.pvbox .clip{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.bar{position:absolute;top:0;bottom:0;width:18px;margin-left:-9px;cursor:ew-resize;z-index:3}.bar::before{content:"";position:absolute;left:8px;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 3px #000}
+.bar::after{content:"";position:absolute;left:0;top:50%;width:18px;height:18px;margin-top:-9px;border-radius:50%;background:var(--acc);border:2px solid #fff}
+.tagl{position:absolute;top:7px;z-index:2;font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:5px;background:rgba(10,10,12,.72);pointer-events:none}
+.rect{position:absolute;border:2px dashed var(--yel);background:rgba(254,216,0,.1);z-index:4;pointer-events:none}
+.busy{position:absolute;right:7px;bottom:7px;z-index:5;font-size:11px;padding:3px 9px;border-radius:999px;background:rgba(14,14,17,.86);color:var(--mute)}
+.pvt{display:flex;gap:6px;margin-top:8px;justify-content:space-between;flex-wrap:wrap}
+.pb{height:8px;border-radius:4px;background:var(--panel3);overflow:hidden;margin:9px 0 6px}.pb i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc),var(--yel));transition:width .3s}
+.pl{display:flex;justify-content:space-between;color:var(--mute);font-size:11.5px;font-variant-numeric:tabular-nums}
+.foot{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.log{background:#0a0a0d;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:11px/1.5 Consolas,monospace;color:#a9a9b3;max-height:160px;overflow:auto;white-space:pre-wrap;margin-top:8px;user-select:text}
+.toast{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:var(--panel3);border:1px solid var(--line2);padding:8px 13px;border-radius:9px;z-index:60;max-width:92%;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <svg viewBox="32 32 960 960"><rect x="32" y="32" width="960" height="960" rx="228" fill="#F24E0C"/><path d="M232.32 770H365.67V607.6H411.88L498.36 770H643.6L543.25 586.48C595.73 561.39 627.09 513.53 627.09 445.2C627.09 340.9 553.81 278.18 444.23 278.18H232.32ZM365.67 503.96V385.13H412.54C459.74 385.13 487.8 403.28 487.8 445.2C487.8 487.45 459.74 503.96 412.54 503.96Z" fill="#fff"/><circle cx="244" cy="800" r="134" fill="#F24E0C"/><circle cx="244" cy="800" r="112" fill="#FFB800"/><path d="M204 700V808A40 40 0 0 0 284 808V755M284 755V852" fill="none" stroke="#561600" stroke-width="34"/></svg>
+    <div class="brand"><b><i>u</i>Rub</b><span>Чистая картинка</span></div>
+    <span class="chip" id="seq">…</span>
+  </div>
+
+  <div class="card">
+    <div id="empty"><div class="cname">Выделите клип на таймлайне</div><p class="hint">Можно несколько сразу. uRub определит шум, сжатие и полосы экрана и подберёт настройки.</p></div>
+    <div id="clip" class="hide"><div class="cname" id="cname"></div><p class="hint" id="diag"></p>
+      <div class="kv"><div class="k" id="clipNote"></div><button class="btn small" id="bAuto">Подобрать заново</button></div>
+      <div class="kv hide" id="origRow"><div class="k">В проекте стоит обработанный файл</div><button class="btn small" id="bOrig">Вернуть оригинал</button></div>
+    </div>
+    <p class="hint warn hide" id="skipped"></p>
+  </div>
+
+  <div class="card pv hide" id="pv">
+    <div class="pvbox" id="box">
+      <img id="imB" alt=""><div class="clip" id="clipA"><img id="imA" alt=""></div>
+      <div class="bar" id="bar"></div><div class="tagl" id="tA" style="left:7px">ДО</div><div class="tagl" id="tB" style="right:7px">ПОСЛЕ</div>
+      <div class="busy hide" id="busy">Считаю…</div>
+    </div>
+    <div class="pvt"><div class="seg" id="view"><button data-v="wipe" class="on">Шторка</button><button data-v="after">После</button><button data-v="noise" title="Что именно убрано, усилено в 5 раз. Контуров и лиц здесь быть не должно">Шум</button></div>
+      <div class="seg" id="zoom"><button data-z="fit" class="on">Весь кадр</button><button data-z="1">100%</button><button data-z="2">200%</button></div></div>
+  </div>
+
+  <div id="enh"></div>
+
+  <div class="card" id="cardLed">
+    <div class="ch"><div class="n"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M3 7h18M3 12h18M3 17h18"/></svg></div><h3>Полосы LED-экрана</h3><label class="sw"><input type="checkbox" id="bands"><span></span></label></div>
+    <div class="body">
+      <div class="seg full" id="dir"><button data-d="h">Горизонтальные</button><button data-d="v">Вертикальные</button></div>
+      <div class="row"><div class="rl"><label for="strength">Сила</label><span class="v" id="vStrength"></span></div><input type="range" id="strength" min="10" max="100"></div>
+      <p class="hint">Синий экран находится сам. Другой цвет экрана или рамку вокруг него задавайте в программе uRub.</p>
+    </div>
+  </div>
+  <div class="card"><div class="foot"><span><b>Мерцание всего кадра</b></span><label class="sw"><input type="checkbox" id="flicker"><span></span></label></div></div>
+
+  <div class="card">
+    <div class="seg full" id="mode"><button data-m="part">Только этот клип</button><button data-m="whole">Весь исходник</button></div>
+    <p class="hint" id="modeHint"></p>
+    <div class="kv"><div class="k">Формат</div><select id="fmt" style="flex:2"><option value="prores">ProRes 422 HQ</option><option value="prores_lt">ProRes 422 LT, файл вдвое меньше</option></select></div>
+    <div class="kv" id="disRow"><div class="k">Выключить оригинал под результатом</div><label class="sw"><input type="checkbox" id="dis"><span></span></label></div>
+  </div>
+
+  <button class="go" id="go" disabled>Очистить</button>
+  <div class="card hide" id="prog"><div class="cname" id="pName"></div><div class="pb"><i id="pBar"></i></div><div class="pl"><span id="pTxt"></span><span id="pEta"></span></div><div class="kv"><div class="k"></div><button class="btn small" id="cancel">Отменить</button></div></div>
+  <div class="card hide" id="res"></div>
+
+  <div class="card">
+    <div class="foot"><span class="hint" style="margin:0">uRub <b id="ver"></b> <span id="upd"></span></span><div style="display:flex;gap:6px"><button class="btn small" id="logBtn">Журнал</button><button class="btn small" id="updBtn">Обновления</button></div></div>
+    <button class="go hide" id="updGo" style="margin-top:9px;min-height:38px;font-size:13px"></button>
+    <div class="kv"><div class="k">Обновлять автоматически</div><label class="sw"><input type="checkbox" id="autoUpd" checked><span></span></label></div>
+    <div class="log hide" id="log"></div>
+  </div>
+</div>
+<div class="toast hide" id="toast"></div>
+<script src="js/core.js"></script>
+<script src="js/enhance-ui.js"></script>
+<script src="js/panel.js"></script>
+</body>
+</html>

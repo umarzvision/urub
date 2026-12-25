@@ -18,8 +18,11 @@ if __name__ == "__main__":
         except Exception:
             pass
     try:
-        from jilo.app import main
-        main()
+        if len(sys.argv) > 1 and sys.argv[1] in ("--serve", "--install-panel", "--remove-panel", "--check", "--version"):
+            from jilo.cli import main
+        else:
+            from jilo.app import main
+        sys.exit(main())
     except SystemExit:
         raise
     except Exception:
