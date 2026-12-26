@@ -1,0 +1,14 @@
+[package]
+name = "urub-engine"
+version = "3.0.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"] }
+pollster = "1.0.3"
+wgpu = { version = "31.0.1", default-features = false, features = ["wgsl", "vulkan", "dx12", "metal", "std"] }
+
+[[bin]]
+name = "urub-bench"
+path = "src/bench.rs"

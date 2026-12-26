@@ -1,0 +1,57 @@
+name: uRub Effect
+on:
+  push:
+    branches: [effect]
+  workflow_dispatch:
+env:
+  PYTHONUTF8: "1"
+  RUSTFLAGS: "-C target-feature=+crt-static"
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            effect/target
+          key: effect-${{ hashFiles('effect/Cargo.lock') }}
+      - name: Build
+        run: cargo build --release --locked --manifest-path effect/Cargo.toml
+      - name: Plugin file
+        shell: bash
+        run: |
+          mkdir -p dist && cp effect/target/release/urub_effect.dll dist/uRub.aex && ls -la dist
+          python - <<'PY'
+          import ctypes, os
+          from ctypes import wintypes as w
+          k = ctypes.WinDLL("kernel32", use_last_error=True)
+          k.LoadLibraryExW.restype = w.HMODULE; k.LoadLibraryExW.argtypes = [w.LPCWSTR, w.HANDLE, w.DWORD]
+          h = k.LoadLibraryExW(os.path.abspath("dist/uRub.aex"), None, 2)
+          T = ctypes.WINFUNCTYPE(w.BOOL, w.HMODULE, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p); n = []
+          k.EnumResourceNamesW.argtypes = [w.HMODULE, w.LPCWSTR, T, ctypes.c_void_p]
+          k.EnumResourceNamesW(h, "PIPL", T(lambda m, t, i, p: n.append(i) or 1), None)
+          print("PiPL:", n); assert n, "Premiere не увидит эффект: нет ресурса PiPL"
+          PY
+      - name: Test in mini-Premiere (DirectX 12)
+        shell: bash
+        run: |
+          URUB_BACKEND=dx12 URUB_CONFIG="$PWD/cfg" effect/target/release/urub-hosttest.exe dist/uRub.aex; r=$?
+          cat cfg/effect.log; exit $r
+      - name: Installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\urub-effect.iss; if ($LASTEXITCODE) { exit 1 }
+          $s = (Get-ChildItem dist\uRub-Effect-Setup-*.exe).FullName
+          $f = "$env:ProgramFiles\Adobe\Common\Plug-ins\7.0\MediaCore\uMarz\uRub.aex"
+          foreach ($i in 1..2) { $p = Start-Process $s "/VERYSILENT /SUPPRESSMSGBOXES" -PassThru -Wait; if ($p.ExitCode) { throw "setup $($p.ExitCode)" } }
+          if (-not (Test-Path $f)) { throw "no plugin" }
+          Start-Process "$env:ProgramFiles\uMarz\uRub Denoise\unins000.exe" "/VERYSILENT" -Wait; Start-Sleep 3
+          if (Test-Path $f) { throw "plugin left" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uRub-Effect-Windows
+          path: dist/*.*

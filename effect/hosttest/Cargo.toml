@@ -1,0 +1,8 @@
+[package]
+name = "urub-hosttest"
+version = "3.0.0"
+edition = "2024"
+
+[dependencies]
+after-effects-sys = "0.4"
+libloading = "0.8"

@@ -1,0 +1,17 @@
+[package]
+name = "urub-plugin"
+version = "3.0.0"
+edition = "2024"
+license = "MIT"
+
+[lib]
+name = "urub_effect"
+crate-type = ["cdylib"]
+
+[dependencies]
+after-effects = "0.4"
+font8x8 = "0.3"
+urub-engine = { path = "../engine" }
+
+[build-dependencies]
+pipl = "0.1.1"
