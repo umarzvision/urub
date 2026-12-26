@@ -503,7 +503,8 @@ impl Engine {
             }
         })?;
         // самые давние кадры выгружаем
-        while self.cache.len() > CACHE {
+        let keep = if w as u64 * h as u64 > 4_000_000 { near.len() + 2 } else { CACHE }; // 4K: бережём память видеокарты
+        while self.cache.len() > keep {
             let old = self.cache.values().min_by_key(|l| l.used).map(|l| l.key).unwrap();
             self.cache.remove(&old);
         }

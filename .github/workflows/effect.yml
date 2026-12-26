@@ -55,3 +55,14 @@ jobs:
         with:
           name: uRub-Effect-Windows
           path: dist/*.*
+  mac:            # проверка расчёта и замер скорости на настоящем графическом чипе (Metal)
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked --manifest-path effect/Cargo.toml
+      - run: |
+          for s in "960 540" "1920 1080" "3840 2160"; do URUB_CONFIG="$PWD/cfg" effect/target/release/urub-hosttest effect/target/release/liburub_effect.dylib $s || exit 1; done
+          cat cfg/effect.log
