@@ -2,7 +2,6 @@ name: uRub Effect
 on:
   push:
     branches: [effect]
-    tags: ["effect-*"]        # метка effect-X.Y.Z — выпустить предварительный релиз эффекта
   workflow_dispatch:
 env:
   PYTHONUTF8: "1"
@@ -69,7 +68,8 @@ jobs:
           cat cfg/effect.log
   release:
     needs: windows
-    if: startsWith(github.ref, 'refs/tags/effect-')
+    # выпуск — только когда в описании коммита есть [release]
+    if: github.event_name == 'push' && contains(github.event.head_commit.message, '[release]')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -80,7 +80,8 @@ jobs:
           path: out
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: effect-3.0.0-beta1
+          target_commitish: ${{ github.sha }}
           name: uRub Denoise 3.0.0-beta1 (эффект для Premiere Pro)
           prerelease: true
           make_latest: false      # программа uRub 2 обновляется из обычных релизов, бета её не касается
