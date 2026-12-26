@@ -2,6 +2,7 @@ name: uRub Effect
 on:
   push:
     branches: [effect]
+    tags: ["effect-*"]        # метка effect-X.Y.Z — выпустить предварительный релиз эффекта
   workflow_dispatch:
 env:
   PYTHONUTF8: "1"
@@ -66,3 +67,29 @@ jobs:
       - run: |
           for s in "960 540" "1920 1080" "3840 2160"; do URUB_CONFIG="$PWD/cfg" effect/target/release/urub-hosttest effect/target/release/liburub_effect.dylib $s || exit 1; done
           cat cfg/effect.log
+  release:
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/effect-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: uRub-Effect-Windows
+          path: out
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: uRub Denoise 3.0.0-beta1 (эффект для Premiere Pro)
+          prerelease: true
+          make_latest: false      # программа uRub 2 обновляется из обычных релизов, бета её не касается
+          body: |
+            Пробная версия. Чистка шума как обычный эффект внутри Premiere Pro, без перекодирования файлов. Считает видеокарта (NVIDIA, AMD, Intel).
+
+            **Установка (Windows):** закройте Premiere, запустите `uRub-Effect-Setup-3.0.0-beta1.exe`, откройте Premiere: «Эффекты» → «Видеоэффекты» → uMarz → uRub Denoise.
+
+            Ставьте эффект выше Lumetri и остальных эффектов клипа. Галочка Show speed покажет на кадре видеокарту и скорость. Журнал: `%APPDATA%\uRub\effect.log`.
+
+            Сначала пробуйте на копии проекта.
+          files: out/uRub-Effect-Setup-*.exe
